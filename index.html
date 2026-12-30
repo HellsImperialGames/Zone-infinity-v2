@@ -22,19 +22,33 @@
     />
     <meta property="og:type" content="website" />
     <meta name="twitter:card" content="summary_large_image" />
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link rel="preconnect" href="https://googleapis.com" />
+    <link rel="preconnect" href="https://gstatic.com" crossorigin />
     <link
-      href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@400;500;600;700&family=Silkscreen:wght@400;700&display=swap"
+      href="https://googleapis.com"
       rel="stylesheet"
     />
     <script
-      src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"
+      src="https://jsdelivr.net"
       crossorigin="anonymous"
     ></script>
   </head>
-  <body>
+  <body style="background:#07111f;color:#fff;margin:0;font-family:monospace;">
     <div id="root"></div>
+    <script>
+      window.addEventListener('error', function(e) {
+        var r = document.getElementById('root');
+        if (r) {
+          r.innerHTML = '<pre style="padding:20px;color:#ff6b6b;white-space:pre-wrap;">ERROR: ' + (e.message || 'Unknown error') + '\nFile: ' + (e.filename || '') + '\nLine: ' + e.lineno + '</pre>';
+        }
+      });
+      window.addEventListener('unhandledrejection', function(e) {
+        var r = document.getElementById('root');
+        if (r) {
+          r.innerHTML = '<pre style="padding:20px;color:#ff6b6b;white-space:pre-wrap;">PROMISE ERROR: ' + (e.reason && (e.reason.message || e.reason)) + '</pre>';
+        }
+      });
+    </script>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
