@@ -51,13 +51,13 @@ function MpBackdrop({
 }) {
   return (
     <div
-      className="modal-backdrop-enter fixed inset-0 z-40 flex items-center justify-center p-3 sm:p-6 bg-slate-950/80 backdrop-blur-sm"
+      className="modal-backdrop-enter fixed inset-0 z-40 flex items-center justify-center p-2 sm:p-6 bg-slate-950/80 backdrop-blur-sm"
       onClick={(e) => {
         if (e.target === e.currentTarget && onClose) onClose();
       }}
     >
       <div
-        className={`modal-panel-enter pixel-panel relative w-full ${wide ? 'max-w-4xl' : 'max-w-2xl'} max-h-[90dvh] flex flex-col overflow-hidden`}
+        className={`modal-panel-enter pixel-panel relative w-full ${wide ? 'max-w-4xl' : 'max-w-2xl'} max-h-[94dvh] flex flex-col overflow-hidden`}
       >
         {children}
       </div>
@@ -77,7 +77,7 @@ function MpHeader({
   onClose?: () => void;
 }) {
   return (
-    <div className="flex items-center justify-between gap-3 px-5 py-3.5 border-b border-sky-400/25 shrink-0">
+    <div className="flex items-center justify-between gap-2 sm:gap-3 px-3.5 sm:px-5 py-2.5 sm:py-3.5 border-b border-sky-400/25 shrink-0">
       <div className="flex items-center gap-3 min-w-0">
         <div className="shrink-0">{icon}</div>
         <div className="min-w-0">
@@ -603,9 +603,9 @@ export function PlayChoiceModal({
         <div aria-hidden="true" className="mp-burst-veil fixed inset-0 z-30 pointer-events-none" />
       )}
 
-      <div className="relative z-10 w-full max-w-4xl flex flex-col gap-4 max-h-[92dvh]">
+      <div className="relative z-10 w-full max-w-4xl flex flex-col gap-2.5 sm:gap-4 max-h-[94dvh] overflow-hidden">
         <div
-          className={`modal-panel-enter pixel-panel flex items-center justify-between gap-3 px-5 py-3 shrink-0 ${
+          className={`modal-panel-enter pixel-panel flex items-center justify-between gap-2 sm:gap-3 px-3.5 sm:px-5 py-2.5 sm:py-3 shrink-0 ${
             launchMode ? 'opacity-0 transition-opacity duration-200' : ''
           }`}
         >
@@ -630,12 +630,12 @@ export function PlayChoiceModal({
           </button>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-5 px-1 py-2 overflow-visible">
+        <div className="modal-scroll grid grid-cols-1 md:grid-cols-2 gap-3 sm:gap-5 px-1 py-2 overflow-y-auto overflow-x-hidden">
           {/* Solo Play — Glides in from LEFT with flowing cyan ribbon trail */}
           <button
             type="button"
             onClick={() => triggerLaunch('solo', onSelectSolo)}
-            className={`mode-card-left pixel-btn relative overflow-hidden text-left p-5 bg-gradient-to-br from-sky-950/92 via-slate-950/90 to-cyan-950/85 border-cyan-300 flex flex-col justify-between gap-3.5 min-h-[268px] cursor-pointer group ${
+            className={`mode-card-left pixel-btn relative overflow-hidden text-left p-3.5 sm:p-5 bg-gradient-to-br from-sky-950/92 via-slate-950/90 to-cyan-950/85 border-cyan-300 flex flex-col justify-between gap-2.5 sm:gap-3.5 min-h-[208px] sm:min-h-[268px] cursor-pointer group ${
               launchMode === 'solo'
                 ? 'mode-card-warp-out z-20'
                 : launchMode === 'mp'
@@ -669,7 +669,7 @@ export function PlayChoiceModal({
 
           {/* Multiplayer — Glides in from RIGHT with magenta-gold dual-helix trail */}
           <div
-            className={`mode-card-right pixel-panel relative overflow-hidden p-5 flex flex-col justify-between gap-3.5 min-h-[268px] ${
+            className={`mode-card-right pixel-panel relative overflow-hidden p-3.5 sm:p-5 flex flex-col justify-between gap-2.5 sm:gap-3.5 min-h-[208px] sm:min-h-[268px] ${
               canMultiplayer
                 ? 'bg-gradient-to-br from-fuchsia-950/90 via-slate-950/92 to-amber-950/70 border-fuchsia-300'
                 : 'bg-gradient-to-br from-slate-900/94 via-slate-950/92 to-indigo-950/82 border-slate-500'

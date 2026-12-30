@@ -1274,11 +1274,16 @@ export class MpArenaEngine {
 
   private render(): void {
     const ctx = this.ctx;
-    ctx.imageSmoothingEnabled = false;
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.globalAlpha = 1;
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.save();
+    try {
+      ctx.imageSmoothingEnabled = false;
 
-    const isDuel = this.config.mode === 'duel_1v1';
-    ctx.fillStyle = isDuel ? '#0c0820' : '#080a16';
-    ctx.fillRect(0, 0, this.viewW, this.viewH);
+      const isDuel = this.config.mode === 'duel_1v1';
+      ctx.fillStyle = isDuel ? '#0c0820' : '#080a16';
+      ctx.fillRect(0, 0, this.viewW, this.viewH);
 
     // Starfield backdrop
     for (const s of this.stars) {
@@ -1364,6 +1369,12 @@ export class MpArenaEngine {
     this.renderFloatingTexts(ctx);
 
     ctx.restore();
+    } finally {
+      ctx.restore();
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.globalAlpha = 1;
+      ctx.globalCompositeOperation = 'source-over';
+    }
   }
 
   private renderArenaFloor(ctx: CanvasRenderingContext2D, isDuel: boolean): void {

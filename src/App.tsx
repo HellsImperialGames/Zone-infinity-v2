@@ -31,6 +31,7 @@ import {
   PlayChoiceModal,
 } from './components/MultiplayerModal';
 import { QuestsModal } from './components/QuestsModal';
+import { RotatePrompt } from './components/RotatePrompt';
 import { TitleScreen } from './components/TitleScreen';
 import { TouchControls } from './components/TouchControls';
 import { injectPixelAppIcon } from './game/appIcon';
@@ -1541,7 +1542,7 @@ export default function App() {
   };
 
   return (
-    <div className="fixed inset-0 w-full h-full overflow-hidden bg-[#060d18] select-none">
+    <div className="fixed inset-0 w-full h-full overflow-hidden bg-[#060d18] select-none touch-none overscroll-x-none">
       {/* Full-Viewport Live Pixel-Art Canvas */}
       <canvas
         ref={canvasRef}
@@ -2155,6 +2156,9 @@ export default function App() {
 
       {/* INITIAL SCI-FI LOADING SCREEN */}
       {showLoading && <LoadingScreen onComplete={handleLoadingComplete} />}
+
+      {/* MOBILE PORTRAIT ROTATE PROMPT */}
+      {!showLoading && <RotatePrompt />}
     </div>
   );
 }

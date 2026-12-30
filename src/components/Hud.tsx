@@ -35,24 +35,24 @@ export function Hud({ hud, onPause, onHome, onExtractHoldChange }: HudProps) {
 
   return (
     <div className="fixed inset-x-0 top-0 z-20 pointer-events-none safe-top safe-left safe-right">
-      <div className="flex items-start justify-between gap-2 sm:gap-4 px-2 pt-1">
+      <div className="flex items-start justify-between gap-1.5 sm:gap-4 px-1.5 sm:px-2 pt-0.5 sm:pt-1">
         {/* Left: HP Bar, Combo & Overcharge */}
-        <div className="flex flex-col gap-1.5 min-w-[155px] sm:min-w-[205px]">
+        <div className="flex flex-col gap-1 sm:gap-1.5 min-w-[104px] sm:min-w-[205px] shrink">
           <div
             className={`${
               isNightmare ? 'pixel-panel-crimson' : 'pixel-panel'
-            } px-3 py-2 flex flex-col gap-1`}
+            } px-2 sm:px-3 py-1 sm:py-2 flex flex-col gap-0.5 sm:gap-1`}
           >
-            <div className="flex items-center justify-between gap-2 text-xs font-bold tabular-nums">
-              <span className="flex items-center gap-1.5 text-slate-100">
-                <Heart className="w-3.5 h-3.5 text-rose-400 fill-rose-400 shrink-0" />
+            <div className="flex items-center justify-between gap-1 sm:gap-2 text-[10px] sm:text-xs font-bold tabular-nums">
+              <span className="flex items-center gap-1 sm:gap-1.5 text-slate-100">
+                <Heart className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-rose-400 fill-rose-400 shrink-0" />
                 <span>HP</span>
               </span>
-              <span className="font-pixel text-[11px] text-white">
+              <span className="font-pixel text-[9px] sm:text-[11px] text-white">
                 {hud.hp}/{hud.maxHp}
               </span>
             </div>
-            <div className="h-3 w-full bg-slate-950 border border-slate-700 overflow-hidden relative">
+            <div className="h-2.5 sm:h-3 w-full bg-slate-950 border border-slate-700 overflow-hidden relative">
               <div
                 className="smooth-bar-ghost absolute inset-y-0 left-0 bg-rose-300/65"
                 style={{ width: `${hpPct}%` }}
@@ -84,21 +84,21 @@ export function Hud({ hud, onPause, onHome, onExtractHoldChange }: HudProps) {
         </div>
 
         {/* Center: Zone Tracker + Biome + Mode Badges */}
-        <div className="flex flex-col items-center gap-1 max-w-[340px] flex-1">
+        <div className="flex flex-col items-center gap-1 max-w-[340px] flex-1 min-w-0">
           <div
             className={`${
               isNightmare ? 'pixel-panel-crimson' : 'pixel-panel'
-            } px-4 py-1.5 flex flex-col items-center w-full max-w-[270px]`}
+            } px-2 sm:px-4 py-1 sm:py-1.5 flex flex-col items-center w-full max-w-[270px]`}
           >
-            <div className="flex items-center gap-2 whitespace-nowrap">
-              <span className="font-pixel text-sm sm:text-base text-white tabular-nums">
-                ZONE {hud.zone}
+            <div className="flex items-center gap-1 sm:gap-2 whitespace-nowrap max-w-full overflow-hidden">
+              <span className="font-pixel text-[10px] sm:text-base text-white tabular-nums">
+                Z{hud.zone}
               </span>
-              <span className="text-slate-500" aria-hidden="true">
+              <span className="text-slate-500 hidden sm:inline" aria-hidden="true">
                 ·
               </span>
               <span
-                className={`text-xs sm:text-sm font-semibold truncate ${
+                className={`text-[10px] sm:text-sm font-semibold truncate ${
                   isNightmare
                     ? 'text-rose-200'
                     : isExtraction
@@ -159,7 +159,7 @@ export function Hud({ hud, onPause, onHome, onExtractHoldChange }: HudProps) {
 
           {/* Top-Center Boss Health Bar (Form 1 / Overcharged Phase 2) */}
           {hud.boss && (
-            <div className="mt-1.5 w-full max-w-[460px] min-w-[210px] sm:min-w-[340px] pointer-events-none px-1">
+            <div className="mt-1 sm:mt-1.5 w-full max-w-[460px] min-w-[160px] sm:min-w-[340px] pointer-events-none px-0.5 sm:px-1">
               <div
                 className="px-3 py-1.5 border-2"
                 style={{
@@ -238,7 +238,7 @@ export function Hud({ hud, onPause, onHome, onExtractHoldChange }: HudProps) {
         </div>
 
         {/* Right: Cryogons (Unbanked in Extraction!) + Extract Hold + Pause / Home */}
-        <div className="flex items-start gap-2 pointer-events-auto">
+        <div className="flex items-start gap-1 sm:gap-2 pointer-events-auto shrink-0">
           <div
             className={`${
               isNightmare
@@ -246,9 +246,9 @@ export function Hud({ hud, onPause, onHome, onExtractHoldChange }: HudProps) {
                 : isExtraction
                   ? 'bg-amber-950/90 border-2 border-amber-400/80 shadow-lg'
                   : 'pixel-panel'
-            } px-3 py-2 flex items-center gap-2`}
+            } px-2 sm:px-3 py-1 sm:py-2 flex items-center gap-1.5 sm:gap-2`}
           >
-            <CryogonIcon className="w-5 h-5 shrink-0" />
+            <CryogonIcon className="w-4 h-4 sm:w-5 sm:h-5 shrink-0" />
             <div className="leading-none text-right">
               {isExtraction ? (
                 <>
@@ -340,9 +340,9 @@ export function Hud({ hud, onPause, onHome, onExtractHoldChange }: HudProps) {
             type="button"
             onClick={onPause}
             aria-label="Pause Game"
-            className="pixel-btn min-w-[48px] min-h-[48px] flex items-center justify-center bg-slate-900/92 border-sky-400/55 text-sky-100 cursor-pointer"
+            className="pixel-btn min-w-[38px] min-h-[38px] sm:min-w-[48px] sm:min-h-[48px] flex items-center justify-center bg-slate-900/92 border-sky-400/55 text-sky-100 cursor-pointer"
           >
-            <Pause className="w-5 h-5" />
+            <Pause className="w-4 h-4 sm:w-5 sm:h-5" />
           </button>
 
           <button

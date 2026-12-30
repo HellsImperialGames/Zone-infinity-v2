@@ -82,7 +82,7 @@ export function FriendsModal({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="friends-drawer-enter pixel-panel border-l-2 border-emerald-400/60 w-full max-w-md h-full flex flex-col overflow-hidden">
+      <div className="friends-drawer-enter pixel-panel border-l-2 border-emerald-400/60 w-full max-w-[min(28rem,100vw)] h-full flex flex-col overflow-hidden safe-top safe-bottom">
         <div className="flex items-center justify-between gap-3 px-5 py-4 border-b border-emerald-400/25 bg-slate-950/60">
           <div className="flex items-center gap-3 min-w-0">
             <Users className="w-5 h-5 text-emerald-300 shrink-0" />

@@ -142,8 +142,8 @@ export function AuthModal({
   const activeUsername = getDisplayUsernameFromUser(user);
 
   return (
-    <div className="modal-backdrop-enter fixed inset-0 z-40 flex items-center justify-center p-4 sm:p-6 bg-slate-950/75 backdrop-blur-sm">
-      <div className="auth-drop-in pixel-panel border-cyan-300/60 w-full max-w-md flex flex-col overflow-hidden">
+    <div className="modal-backdrop-enter fixed inset-0 z-40 flex items-center justify-center p-2.5 sm:p-6 bg-slate-950/75 backdrop-blur-sm">
+      <div className="auth-drop-in pixel-panel border-cyan-300/60 w-full max-w-md max-h-[94dvh] flex flex-col overflow-hidden">
         {(submitting || scanKey > 0) && (
           <div key={scanKey + (submitting ? 1000 : 0)} className="cyber-lock-scan" aria-hidden="true" />
         )}

@@ -54,7 +54,7 @@ function ModalBackdrop({
 }) {
   return (
     <div
-      className="modal-backdrop-enter fixed inset-0 z-40 flex items-center justify-center p-3 sm:p-6 bg-slate-950/78 backdrop-blur-sm"
+      className="modal-backdrop-enter fixed inset-0 z-40 flex items-center justify-center p-2 sm:p-6 bg-slate-950/78 backdrop-blur-sm"
       onClick={(e) => {
         if (e.target === e.currentTarget && onClose) onClose();
       }}
@@ -62,7 +62,7 @@ function ModalBackdrop({
       <div
         className={`${panelClassName} ${
           crimson ? 'pixel-panel-crimson' : 'pixel-panel'
-        } relative w-full ${wide ? 'max-w-4xl' : 'max-w-2xl'} max-h-[88dvh] flex flex-col overflow-hidden`}
+        } relative w-full ${wide ? 'max-w-4xl' : 'max-w-2xl'} max-h-[94dvh] flex flex-col overflow-hidden`}
       >
         {children}
       </div>
@@ -84,7 +84,7 @@ function ModalHeader({
   onClose?: () => void;
 }) {
   return (
-    <div className="flex items-center justify-between gap-3 px-5 py-3.5 border-b border-sky-400/20 shrink-0">
+    <div className="flex items-center justify-between gap-2 sm:gap-3 px-3.5 sm:px-5 py-2.5 sm:py-3.5 border-b border-sky-400/20 shrink-0">
       <div className="flex items-center gap-3 min-w-0">
         <div className="shrink-0">{icon}</div>
         <div className="min-w-0">
@@ -138,12 +138,12 @@ export function ModeSelectModal({
         onClose={onClose}
       />
 
-      <div className="p-5 grid grid-cols-1 md:grid-cols-3 gap-4 modal-scroll">
+      <div className="p-3 sm:p-5 grid grid-cols-1 md:grid-cols-3 gap-3 sm:gap-4 modal-scroll">
         {/* Normal Mode */}
         <button
           type="button"
           onClick={() => onSelectMode('normal')}
-          className="pixel-btn text-left p-5 bg-sky-950/75 border-cyan-300 flex flex-col justify-between gap-4 min-h-[210px] cursor-pointer group"
+          className="pixel-btn text-left p-3.5 sm:p-5 bg-sky-950/75 border-cyan-300 flex flex-col justify-between gap-3 sm:gap-4 min-h-[168px] sm:min-h-[210px] cursor-pointer group"
         >
           <div>
             <div className="flex items-center justify-between gap-2">
@@ -168,7 +168,7 @@ export function ModeSelectModal({
         <button
           type="button"
           onClick={() => onSelectMode('nightmare')}
-          className="pixel-btn text-left p-5 bg-rose-950/75 border-rose-400 flex flex-col justify-between gap-4 min-h-[210px] cursor-pointer group"
+          className="pixel-btn text-left p-3.5 sm:p-5 bg-rose-950/75 border-rose-400 flex flex-col justify-between gap-3 sm:gap-4 min-h-[168px] sm:min-h-[210px] cursor-pointer group"
         >
           <div>
             <div className="flex items-center justify-between gap-2">
@@ -195,7 +195,7 @@ export function ModeSelectModal({
         <button
           type="button"
           onClick={() => onSelectMode('extraction')}
-          className="pixel-btn text-left p-5 bg-amber-950/80 border-amber-400 flex flex-col justify-between gap-4 min-h-[210px] cursor-pointer group"
+          className="pixel-btn text-left p-3.5 sm:p-5 bg-amber-950/80 border-amber-400 flex flex-col justify-between gap-3 sm:gap-4 min-h-[168px] sm:min-h-[210px] cursor-pointer group"
         >
           <div>
             <div className="flex items-center justify-between gap-2">

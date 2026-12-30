@@ -736,7 +736,7 @@ export class DuoRiftEngine {
     if (this.config.isHost || world.matchId !== this.config.matchId) return;
 
     if (world.zone !== this.zone) {
-      this.setupZone(world.zone, true);
+      this.setupZone(world.zone, true, Number.isFinite(world.wipeAlpha) && world.wipeAlpha > 0.01);
     }
     this.zone = world.zone;
     this.biomeId = world.biomeId;
@@ -750,7 +750,7 @@ export class DuoRiftEngine {
     this.bossHud = world.boss;
     this.bossCutscene = world.bossCutscene;
     this.bossDefeatBanner = world.bossDefeat;
-    this.guestWipeAlpha = world.wipeAlpha;
+    this.guestWipeAlpha = Number.isFinite(world.wipeAlpha) ? clamp(world.wipeAlpha, 0, 1) : 0;
 
     // Sync vents
     this.vents = world.vents.map((v) => ({
@@ -784,6 +784,19 @@ export class DuoRiftEngine {
         prev.weaponAngle = s.weaponAngle;
         prev.slamRadius = s.slamRadius;
         prev.stunTimer = s.stunTimer;
+        if (s.isBoss && s.bossId) {
+          if (!prev.bossTransforming && s.bossTransforming) {
+            const f2 = getBossFormSpec(s.bossId, 2);
+            sound.playBossTransformStart();
+            this.addShake(9, 0.35);
+            this.spawnBurst(s.x, s.y, f2.accentHex, 18, 220);
+          } else if (prev.bossForm === 1 && s.bossForm === 2) {
+            const f2 = getBossFormSpec(s.bossId, 2);
+            sound.playBossTransformBurst();
+            this.addShake(11, 0.35);
+            this.spawnBurst(s.x, s.y, f2.accentHex, 28, 280);
+          }
+        }
         prev.bossForm = s.bossForm;
         prev.bossTransforming = s.bossTransforming;
         prev.bossPattern = s.bossPattern;
@@ -1018,7 +1031,7 @@ export class DuoRiftEngine {
 
   // =============== ZONE & WAVE MANAGEMENT ===============
 
-  private setupZone(zoneNum: number, showBanner: boolean): void {
+  private setupZone(zoneNum: number, showBanner: boolean, preserveWipe = false): void {
     this.zone = zoneNum;
     const biome = getBiomeForZone(zoneNum);
     this.biomeId = biome.id;
@@ -1031,7 +1044,13 @@ export class DuoRiftEngine {
     this.pickups = [];
     this.bossHud = null;
     this.bossCutscene = null;
-    this.zoneClearPending = false;
+    if (!preserveWipe) {
+      this.zoneClearPending = false;
+      this.wipeTimer = 0;
+      this.wipeAlpha = 0;
+      this.guestWipeAlpha = 0;
+      this.wipeTransitioned = false;
+    }
 
     // Deterministic obstacles per seed+zone
     const rng = seededRng(this.config.seed + zoneNum * 7919);
@@ -1122,6 +1141,10 @@ export class DuoRiftEngine {
 
   private spawnWave(waveNum: number): void {
     this.wave = waveNum;
+    if (!this.zoneClearPending) {
+      this.wipeAlpha = 0;
+      this.guestWipeAlpha = 0;
+    }
     const bossDef = getBossDefForZone(this.zone);
     if (bossDef) {
       this.spawnBoss(bossDef.id);
@@ -1815,9 +1838,9 @@ export class DuoRiftEngine {
           pierce: 99,
           hitIds: new Set(),
         });
-        // Gently pull nearby non-boss enemies toward the beam line
+        // Gently pull nearby grounded non-boss enemies toward the beam line
         for (const e of this.enemies) {
-          if (e.isBoss) continue;
+          if (e.isBoss || (e.role === 'sniper' && !e.towerCollapsed && e.towerHp > 0)) continue;
           const distToRay = Math.abs(
             (y2 - y1) * e.x - (x2 - x1) * e.y + x2 * y1 - y2 * x1
           ) / beamLen;
@@ -2039,12 +2062,17 @@ export class DuoRiftEngine {
         this.wipeAlpha = Math.min(1, this.wipeTimer / 0.45);
       } else if (!this.wipeTransitioned) {
         this.wipeTransitioned = true;
-        this.setupZone(this.zone + 1, true);
+        this.wipeAlpha = 1;
+        this.setupZone(this.zone + 1, true, true);
+        this.broadcastWorldSync();
       } else if (this.wipeTimer < 0.9) {
         this.wipeAlpha = Math.max(0, 1 - (this.wipeTimer - 0.45) / 0.45);
       } else {
         this.wipeAlpha = 0;
+        this.wipeTimer = 0;
+        this.wipeTransitioned = false;
         this.zoneClearPending = false;
+        this.broadcastWorldSync();
       }
       return;
     }
@@ -2078,6 +2106,7 @@ export class DuoRiftEngine {
     if (this.enemies.length === 0 && !this.zoneClearPending) {
       if (this.wave < this.totalWaves) {
         this.spawnWave(this.wave + 1);
+        this.broadcastWorldSync();
       } else {
         // Zone cleared!
         const bonus = Math.round((22 + this.zone * 12) * this.localCryogonMult);
@@ -2098,6 +2127,7 @@ export class DuoRiftEngine {
       e.renderX += (e.x - e.renderX) * es;
       e.renderY += (e.y - e.renderY) * es;
       e.hitFlash = Math.max(0, e.hitFlash - dt);
+      e.stunTimer = Math.max(0, e.stunTimer - dt);
       e.towerShake = Math.max(0, e.towerShake - dt);
       if (e.towerCollapsed && e.towerDropOffset > 0) {
         e.towerDropOffset = Math.max(0, e.towerDropOffset - dt * 210);
@@ -2120,6 +2150,7 @@ export class DuoRiftEngine {
       // Enemy contact damage on guest
       for (const e of this.enemies) {
         if (e.bossTransforming || e.stunTimer > 0) continue;
+        if (e.role === 'sniper' && !e.towerCollapsed && e.towerHp > 0) continue;
         if (Math.hypot(e.x - this.local.x, e.y - this.local.y) < e.radius + 13) {
           this.damageLocalPlayer(Math.round(14 * (1 + (this.zone - 1) * 0.08) * diffDef.damageMult), e.x, e.y);
           break;
@@ -2240,6 +2271,7 @@ export class DuoRiftEngine {
             this.spawnBurst(e.x, e.y, f2.accentHex, 28, 280);
             sound.playBossTransformBurst();
             this.spawnBossMinions(e);
+            this.broadcastWorldSync();
           }
           e.renderX = e.x;
           e.renderY = e.y;
@@ -2292,8 +2324,13 @@ export class DuoRiftEngine {
       e.renderX = e.x;
       e.renderY = e.y;
 
-      // Contact damage on local host player
-      if (this.local.alive && this.local.invulnTimer <= 0 && !this.local.dashing) {
+      // Contact damage on local host player (skip perched watchtower snipers)
+      if (
+        this.local.alive &&
+        this.local.invulnTimer <= 0 &&
+        !this.local.dashing &&
+        !(e.role === 'sniper' && !e.towerCollapsed && e.towerHp > 0)
+      ) {
         if (Math.hypot(e.x - this.local.x, e.y - this.local.y) < e.radius + 14) {
           this.damageLocalPlayer(e.damage, e.x, e.y);
         }
@@ -3262,13 +3299,18 @@ export class DuoRiftEngine {
     const ctx = this.ctx;
     const biome = BIOMES[this.biomeId];
 
-    ctx.save();
-    ctx.scale(this.dpr, this.dpr);
-    ctx.imageSmoothingEnabled = false;
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.globalAlpha = 1;
+    ctx.globalCompositeOperation = 'source-over';
 
-    // Background void
-    ctx.fillStyle = biome.bgVoid;
-    ctx.fillRect(0, 0, this.viewW, this.viewH);
+    ctx.save();
+    try {
+      ctx.scale(this.dpr, this.dpr);
+      ctx.imageSmoothingEnabled = false;
+
+      // Background void
+      ctx.fillStyle = biome.bgVoid;
+      ctx.fillRect(0, 0, this.viewW, this.viewH);
 
     // Camera transform + micro-shake
     let shakeX = 0;
@@ -3319,11 +3361,12 @@ export class DuoRiftEngine {
 
     // Shockwaves
     for (const sw of this.shockwaves) {
-      const alpha = clamp(1 - sw.radius / Math.max(1, sw.maxRadius), 0, 1);
+      const safeRadius = Math.max(0, sw.radius);
+      const alpha = clamp(1 - safeRadius / Math.max(1, sw.maxRadius), 0, 1);
       ctx.save();
       ctx.globalAlpha = alpha * 0.9;
       ctx.beginPath();
-      ctx.arc(sw.x, sw.y, sw.radius, 0, Math.PI * 2);
+      ctx.arc(sw.x, sw.y, safeRadius, 0, Math.PI * 2);
       ctx.strokeStyle = sw.color;
       ctx.lineWidth = sw.thickness * alpha + 2;
       ctx.stroke();
@@ -3503,13 +3546,22 @@ export class DuoRiftEngine {
     ctx.restore(); // end camera
 
     // Zone transition wipe
-    const wAlpha = this.config.isHost ? this.wipeAlpha : this.guestWipeAlpha;
+    const rawWAlpha = this.config.isHost ? this.wipeAlpha : this.guestWipeAlpha;
+    const wAlpha = Number.isFinite(rawWAlpha) ? clamp(rawWAlpha, 0, 1) : 0;
     if (wAlpha > 0.01) {
+      ctx.save();
+      ctx.globalAlpha = 1;
+      ctx.globalCompositeOperation = 'source-over';
       ctx.fillStyle = `rgba(2, 6, 23, ${wAlpha})`;
       ctx.fillRect(0, 0, this.viewW, this.viewH);
+      ctx.restore();
     }
-
-    ctx.restore();
+    } finally {
+      ctx.restore();
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.globalAlpha = 1;
+      ctx.globalCompositeOperation = 'source-over';
+    }
   }
 
   private drawReviveRing(ctx: CanvasRenderingContext2D, p: PlayerActor): void {

@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Swords, Wind } from 'lucide-react';
 
 interface TouchControlsProps {
@@ -13,6 +13,16 @@ interface TouchControlsProps {
   onDash: () => void;
 }
 
+function getResponsiveFactor(): number {
+  if (typeof window === 'undefined') return 1;
+  const w = window.innerWidth;
+  const h = window.innerHeight;
+  if (h < 370) return 0.7;
+  if (w < 430) return 0.74;
+  if (w < 850 || h < 500) return 0.82;
+  return 1;
+}
+
 export function TouchControls({
   dashCooldownRatio,
   dashReady,
@@ -24,9 +34,22 @@ export function TouchControls({
   onAttackChange,
   onDash,
 }: TouchControlsProps) {
+  const [phoneFactor, setPhoneFactor] = useState<number>(() => getResponsiveFactor());
+
+  useEffect(() => {
+    const onResize = () => setPhoneFactor(getResponsiveFactor());
+    window.addEventListener('resize', onResize);
+    window.addEventListener('orientationchange', onResize);
+    return () => {
+      window.removeEventListener('resize', onResize);
+      window.removeEventListener('orientationchange', onResize);
+    };
+  }, []);
+
   const isLarge = controlScale === 'large';
-  const baseRadius = isLarge ? 68 : 58;
-  const knobRadius = isLarge ? 28 : 24;
+  const isCompact = phoneFactor < 1;
+  const baseRadius = Math.round((isLarge ? 68 : 58) * phoneFactor);
+  const knobRadius = Math.round((isLarge ? 28 : 24) * phoneFactor);
 
   // Virtual joystick multi-touch state
   const joyPointerId = useRef<number | null>(null);
@@ -115,24 +138,29 @@ export function TouchControls({
     setDashPressed(false);
   };
 
-  const joystickSideClass = swapControls ? 'right-5 sm:right-8' : 'left-5 sm:left-8';
-  const buttonsSideClass = swapControls ? 'left-5 sm:left-8' : 'right-5 sm:right-8';
+  const joystickSideClass = swapControls
+    ? isCompact ? 'right-3' : 'right-5 sm:right-8'
+    : isCompact ? 'left-3' : 'left-5 sm:left-8';
+  const buttonsSideClass = swapControls
+    ? isCompact ? 'left-3' : 'left-5 sm:left-8'
+    : isCompact ? 'right-3' : 'right-5 sm:right-8';
+  const bottomClass = isCompact ? 'bottom-3' : 'bottom-5 sm:bottom-8';
 
-  const attackSize = isLarge ? 104 : 92;
-  const dashSize = isLarge ? 84 : 74;
+  const attackSize = Math.round((isLarge ? 104 : 92) * phoneFactor);
+  const dashSize = Math.round((isLarge ? 84 : 74) * phoneFactor);
   const ringCircumference = 2 * Math.PI * 34;
 
   return (
     <div
-      className="fixed inset-x-0 bottom-0 z-20 pointer-events-none safe-bottom"
-      style={{ opacity }}
+      className="fixed inset-x-0 bottom-0 z-20 pointer-events-none safe-bottom touch-none"
+      style={{ opacity, touchAction: 'none' }}
     >
       {/* Multi-Touch Virtual Joystick */}
       <div
-        className={`fixed bottom-5 sm:bottom-8 ${joystickSideClass} pointer-events-auto flex items-center justify-center touch-none`}
+        className={`fixed ${bottomClass} ${joystickSideClass} pointer-events-auto flex items-center justify-center touch-none`}
         style={{
-          width: baseRadius * 2 + 28,
-          height: baseRadius * 2 + 28,
+          width: baseRadius * 2 + (isCompact ? 18 : 28),
+          height: baseRadius * 2 + (isCompact ? 18 : 28),
           touchAction: 'none',
         }}
         onPointerDown={handleJoyDown}
@@ -181,7 +209,8 @@ export function TouchControls({
 
       {/* Multi-Touch Action Buttons: Dash & Attack */}
       <div
-        className={`fixed bottom-5 sm:bottom-8 ${buttonsSideClass} flex items-end gap-4 sm:gap-5 pointer-events-auto`}
+        className={`fixed ${bottomClass} ${buttonsSideClass} flex items-end ${isCompact ? 'gap-2.5' : 'gap-4 sm:gap-5'} pointer-events-auto touch-none`}
+        style={{ touchAction: 'none' }}
       >
         {/* Dash Button with radial cooldown sweep */}
         <button
@@ -234,10 +263,10 @@ export function TouchControls({
             )}
           </svg>
           <Wind
-            className={`w-7 h-7 ${dashReady ? 'text-amber-200' : 'text-slate-500'}`}
+            className={`${isCompact ? 'w-5 h-5' : 'w-7 h-7'} ${dashReady ? 'text-amber-200' : 'text-slate-500'}`}
           />
           <span
-            className={`mt-0.5 font-pixel text-[9px] tracking-wider ${
+            className={`mt-0.5 font-pixel ${isCompact ? 'text-[8px]' : 'text-[9px]'} tracking-wider ${
               dashReady ? 'text-amber-100' : 'text-slate-500'
             }`}
           >
@@ -265,8 +294,8 @@ export function TouchControls({
               touchAction: 'none',
             }}
           >
-            <Swords className="w-9 h-9 text-white drop-shadow-[0_2px_0_rgba(8,47,73,0.9)]" />
-            <span className="mt-1 font-pixel text-[10px] tracking-wider text-white drop-shadow-[0_1px_0_rgba(8,47,73,0.9)]">
+            <Swords className={`${isCompact ? 'w-7 h-7' : 'w-9 h-9'} text-white drop-shadow-[0_2px_0_rgba(8,47,73,0.9)]`} />
+            <span className={`mt-0.5 sm:mt-1 font-pixel ${isCompact ? 'text-[8px]' : 'text-[10px]'} tracking-wider text-white drop-shadow-[0_1px_0_rgba(8,47,73,0.9)]`}>
               ATK
             </span>
           </button>

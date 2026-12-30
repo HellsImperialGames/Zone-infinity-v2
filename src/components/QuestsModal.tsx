@@ -150,7 +150,7 @@ export function QuestsModal({
 
   return (
     <div className="modal-backdrop-enter fixed inset-0 z-40 flex items-center justify-center p-4 sm:p-6 bg-slate-950/75 backdrop-blur-sm">
-      <div className="quests-scroll-enter pixel-panel border-amber-300/60 w-full max-w-3xl max-h-[88vh] flex flex-col overflow-hidden">
+      <div className="quests-scroll-enter pixel-panel border-amber-300/60 w-full max-w-3xl max-h-[94dvh] flex flex-col overflow-hidden">
         <div className="quests-holo-shimmer" aria-hidden="true" />
         {/* Header */}
         <div className="flex items-center justify-between gap-4 px-5 py-4 border-b-2 border-sky-400/30 bg-slate-950/50">

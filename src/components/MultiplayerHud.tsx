@@ -103,14 +103,14 @@ export function DuoRiftHudOverlay({
   return (
     <>
       <div className="fixed inset-x-0 top-0 z-20 pointer-events-none safe-top safe-left safe-right">
-        <div className="flex items-start justify-between gap-2 sm:gap-3 px-2 pt-1.5">
+        <div className="flex items-start justify-between gap-1.5 sm:gap-3 px-1.5 sm:px-2 pt-1 sm:pt-1.5">
           {/* Left: Local + Partner HP */}
-          <div className="flex flex-col gap-1.5 min-w-[165px] sm:min-w-[235px]">
-            <div className="pixel-panel px-3 py-1.5 flex flex-col gap-1">
-              <div className="flex items-center justify-between gap-2 text-xs font-bold">
+          <div className="flex flex-col gap-1 sm:gap-1.5 min-w-[104px] sm:min-w-[235px] shrink">
+            <div className="pixel-panel px-2 sm:px-3 py-1 sm:py-1.5 flex flex-col gap-0.5 sm:gap-1">
+              <div className="flex items-center justify-between gap-1 sm:gap-2 text-[10px] sm:text-xs font-bold">
                 <span className="truncate text-cyan-200">{localName}</span>
-                <span className="font-pixel text-[10px] text-white tabular-nums flex items-center gap-1">
-                  <Heart className="w-3 h-3 text-cyan-300 fill-cyan-300" />
+                <span className="font-pixel text-[8px] sm:text-[10px] text-white tabular-nums flex items-center gap-0.5 sm:gap-1 whitespace-nowrap">
+                  <Heart className="w-2.5 h-2.5 sm:w-3 sm:h-3 text-cyan-300 fill-cyan-300 shrink-0" />
                   {hud.alive ? `${hud.hp}/${hud.maxHp}` : 'DOWN'}
                 </span>
               </div>
@@ -164,17 +164,17 @@ export function DuoRiftHudOverlay({
           </div>
 
           {/* Center: Zone / Wave / Difficulty */}
-          <div className="pixel-panel px-3.5 py-1.5 flex flex-col items-center min-w-[130px] sm:min-w-[205px]">
-            <div className="flex items-center gap-2 font-pixel text-[11px] sm:text-xs text-white whitespace-nowrap">
-              <span>ZONE {hud.zone}</span>
-              <span className="text-[9px] px-1.5 py-0.5 border" style={{ borderColor: diffDef.accentHex, color: diffDef.accentHex }}>
+          <div className="pixel-panel px-2 sm:px-3.5 py-1 sm:py-1.5 flex flex-col items-center min-w-[92px] sm:min-w-[205px]">
+            <div className="flex items-center gap-1 sm:gap-2 font-pixel text-[9px] sm:text-xs text-white whitespace-nowrap">
+              <span>Z{hud.zone}</span>
+              <span className="text-[7px] sm:text-[9px] px-1 sm:px-1.5 py-0.5 border" style={{ borderColor: diffDef.accentHex, color: diffDef.accentHex }}>
                 {diffDef.title.toUpperCase()}
               </span>
             </div>
-            <div className="text-[10px] font-semibold text-sky-200/85 truncate">
+            <div className="text-[9px] sm:text-[10px] font-semibold text-sky-200/85 truncate max-w-[110px] sm:max-w-none">
               {hud.biomeName} · W{hud.wave}/{hud.totalWaves}
             </div>
-            <div className="mt-1 w-full h-1.5 bg-slate-950 border border-slate-700 overflow-hidden">
+            <div className="mt-0.5 sm:mt-1 w-full h-1.5 bg-slate-950 border border-slate-700 overflow-hidden">
               <div
                 className="smooth-bar h-full bg-gradient-to-r from-emerald-400 to-cyan-300"
                 style={{ width: `${wavePct}%` }}
@@ -183,16 +183,16 @@ export function DuoRiftHudOverlay({
           </div>
 
           {/* Right: Shared Cryogons (0.75x rate) + Leave */}
-          <div className="flex items-start gap-2 pointer-events-auto">
-            <div className="pixel-panel px-3 py-1.5 flex flex-col items-end min-w-[110px]">
-              <div className="flex items-center gap-1.5">
-                <CryogonIcon className="w-4 h-4 shrink-0" />
-                <span className="font-pixel text-xs sm:text-sm text-cyan-300 tabular-nums">
+          <div className="flex items-start gap-1 sm:gap-2 pointer-events-auto shrink-0">
+            <div className="pixel-panel px-2 sm:px-3 py-1 sm:py-1.5 flex flex-col items-end min-w-[78px] sm:min-w-[110px]">
+              <div className="flex items-center gap-1 sm:gap-1.5">
+                <CryogonIcon className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
+                <span className="font-pixel text-[10px] sm:text-sm text-cyan-300 tabular-nums">
                   <AnimatedNumber value={hud.projectedPayout} durationMs={320} />
                 </span>
               </div>
-              <div className="font-pixel text-[8px] text-emerald-300 tracking-wide whitespace-nowrap">
-                0.75x CO-OP RATE
+              <div className="font-pixel text-[7px] sm:text-[8px] text-emerald-300 tracking-wide whitespace-nowrap">
+                0.75x RATE
               </div>
             </div>
 
@@ -200,9 +200,9 @@ export function DuoRiftHudOverlay({
               type="button"
               onClick={onLeave}
               aria-label="Finish and Leave Duo Rift"
-              className="pixel-btn min-w-[44px] min-h-[44px] flex items-center justify-center bg-slate-900/92 border-emerald-400/60 text-emerald-100 cursor-pointer"
+              className="pixel-btn min-w-[38px] min-h-[38px] sm:min-w-[44px] sm:min-h-[44px] flex items-center justify-center bg-slate-900/92 border-emerald-400/60 text-emerald-100 cursor-pointer"
             >
-              <Home className="w-5 h-5" />
+              <Home className="w-4 h-4 sm:w-5 sm:h-5" />
             </button>
           </div>
         </div>
@@ -339,13 +339,13 @@ export function MpArenaHudOverlay({
   return (
     <>
       <div className="fixed inset-x-0 top-0 z-20 pointer-events-none safe-top safe-left safe-right">
-        <div className="flex items-start justify-between gap-2 sm:gap-4 px-2 pt-1.5">
+        <div className="flex items-start justify-between gap-1.5 sm:gap-4 px-1.5 sm:px-2 pt-1 sm:pt-1.5">
           {/* Left: Local Player HP + Shield + Perk */}
-          <div className="pixel-panel px-3 py-2 min-w-[150px] sm:min-w-[230px] flex flex-col gap-1">
-            <div className="flex items-center justify-between gap-2 text-xs font-bold">
+          <div className="pixel-panel px-2 sm:px-3 py-1 sm:py-2 min-w-[98px] sm:min-w-[230px] flex flex-col gap-0.5 sm:gap-1 shrink">
+            <div className="flex items-center justify-between gap-1 sm:gap-2 text-[10px] sm:text-xs font-bold">
               <span className="truncate text-cyan-200">{localName}</span>
-              <span className="font-pixel text-[10px] text-white tabular-nums whitespace-nowrap flex items-center gap-1">
-                <Heart className="w-3 h-3 text-cyan-300 fill-cyan-300" />
+              <span className="font-pixel text-[8px] sm:text-[10px] text-white tabular-nums whitespace-nowrap flex items-center gap-0.5 sm:gap-1">
+                <Heart className="w-2.5 h-2.5 sm:w-3 sm:h-3 text-cyan-300 fill-cyan-300 shrink-0" />
                 {hud.hp}/{hud.maxHp}
               </span>
             </div>
@@ -376,43 +376,43 @@ export function MpArenaHudOverlay({
           </div>
 
           {/* Center: Mode Info & Wave / Timer */}
-          <div className="pixel-panel px-4 py-1.5 flex flex-col items-center min-w-[130px] sm:min-w-[190px]">
-            <div className="flex items-center gap-1.5 font-pixel text-[11px] sm:text-xs text-white whitespace-nowrap">
+          <div className="pixel-panel px-2 sm:px-4 py-1 sm:py-1.5 flex flex-col items-center min-w-[90px] sm:min-w-[190px]">
+            <div className="flex items-center gap-1 sm:gap-1.5 font-pixel text-[9px] sm:text-xs text-white whitespace-nowrap">
               {isDuel ? (
                 <>
-                  <Swords className="w-3.5 h-3.5 text-fuchsia-300" />
+                  <Swords className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-fuchsia-300" />
                   <span>FAIR 1V1</span>
                 </>
               ) : (
                 <>
-                  <Crosshair className="w-3.5 h-3.5 text-amber-300" />
-                  <span>WAVE {hud.waveTier}</span>
+                  <Crosshair className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-amber-300" />
+                  <span>W{hud.waveTier}</span>
                 </>
               )}
             </div>
-            <div className="mt-0.5 flex items-center gap-2 text-[11px] font-semibold text-sky-200 tabular-nums whitespace-nowrap">
-              <Timer className="w-3 h-3" />
+            <div className="mt-0.5 flex items-center gap-1.5 sm:gap-2 text-[10px] sm:text-[11px] font-semibold text-sky-200 tabular-nums whitespace-nowrap">
+              <Timer className="w-2.5 h-2.5 sm:w-3 sm:h-3" />
               <span>{hud.survivalTime.toFixed(1)}s</span>
               {!isDuel && (
-                <span className="text-amber-300 font-pixel text-[9px]">
-                  {hud.speedMult.toFixed(1)}× SPD
+                <span className="text-amber-300 font-pixel text-[8px] sm:text-[9px]">
+                  {hud.speedMult.toFixed(1)}×
                 </span>
               )}
             </div>
             {!isDuel && (
-              <div className="text-[9px] font-pixel text-rose-300 tracking-wide">
+              <div className="hidden sm:block text-[9px] font-pixel text-rose-300 tracking-wide">
                 DASH ONLY · NO WEAPONS
               </div>
             )}
           </div>
 
           {/* Right: Rival HP + Leave Button */}
-          <div className="flex items-start gap-2 pointer-events-auto">
+          <div className="flex items-start gap-1 sm:gap-2 pointer-events-auto shrink-0">
             {rival && (
-              <div className="pixel-panel-crimson px-3 py-2 min-w-[130px] sm:min-w-[210px] flex flex-col gap-1">
-                <div className="flex items-center justify-between gap-2 text-xs font-bold">
+              <div className="pixel-panel-crimson px-2 sm:px-3 py-1 sm:py-2 min-w-[94px] sm:min-w-[210px] flex flex-col gap-0.5 sm:gap-1">
+                <div className="flex items-center justify-between gap-1 sm:gap-2 text-[10px] sm:text-xs font-bold">
                   <span className="truncate text-rose-200">{rival.username}</span>
-                  <span className="font-pixel text-[10px] text-white tabular-nums whitespace-nowrap">
+                  <span className="font-pixel text-[8px] sm:text-[10px] text-white tabular-nums whitespace-nowrap">
                     {rival.alive ? `${rival.hp}/${rival.maxHp}` : 'KO'}
                   </span>
                 </div>
@@ -446,9 +446,9 @@ export function MpArenaHudOverlay({
               type="button"
               onClick={onLeave}
               aria-label="Leave Match"
-              className="pixel-btn min-w-[46px] min-h-[46px] flex items-center justify-center bg-slate-900/92 border-slate-400/55 text-slate-100 cursor-pointer"
+              className="pixel-btn min-w-[38px] min-h-[38px] sm:min-w-[46px] sm:min-h-[46px] flex items-center justify-center bg-slate-900/92 border-slate-400/55 text-slate-100 cursor-pointer"
             >
-              <Home className="w-5 h-5" />
+              <Home className="w-4 h-4 sm:w-5 sm:h-5" />
             </button>
           </div>
         </div>
