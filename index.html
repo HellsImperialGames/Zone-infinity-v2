@@ -11,27 +11,13 @@
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="theme-color" content="#07111f" />
     <title>Zone Infinity</title>
-    <meta
-      name="description"
-      content="A 2D pixel-art top-down action RPG optimized for iPad landscape touch screens. Battle across shifting biomes and endless Infinity Space."
-    />
-    <meta property="og:title" content="Zone Infinity" />
-    <meta
-      property="og:description"
-      content="A 2D pixel-art top-down action RPG optimized for iPad landscape touch screens. Battle across shifting biomes and endless Infinity Space."
-    />
-    <meta property="og:type" content="website" />
-    <meta name="twitter:card" content="summary_large_image" />
-    <link rel="preconnect" href="https://googleapis.com" />
-    <link rel="preconnect" href="https://gstatic.com" crossorigin />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
       href="https://googleapis.com"
       rel="stylesheet"
     />
-    <script
-      src="https://jsdelivr.net"
-      crossorigin="anonymous"
-    ></script>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   </head>
   <body style="background:#07111f;color:#fff;margin:0;font-family:monospace;">
     <div id="root"></div>
@@ -39,7 +25,7 @@
       window.addEventListener('error', function(e) {
         var r = document.getElementById('root');
         if (r) {
-          r.innerHTML = '<pre style="padding:20px;color:#ff6b6b;white-space:pre-wrap;">ERROR: ' + (e.message || 'Unknown error') + '\nFile: ' + (e.filename || '') + '\nLine: ' + e.lineno + '</pre>';
+          r.innerHTML = '<pre style="padding:20px;color:#ff6b6b;white-space:pre-wrap;">ERROR: ' + (e.message || 'Unknown error') + '\nLine: ' + e.lineno + '</pre>';
         }
       });
       window.addEventListener('unhandledrejection', function(e) {
