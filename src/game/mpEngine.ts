@@ -1,4 +1,5 @@
 import { sound } from './audio';
+import { WEAPON_EVOLUTIONS } from './mastery';
 import { createEventId } from './multiplayer';
 import { getSpriteBank, type SpriteBank } from './sprites';
 import { getSkinById, getWeaponById } from './storage';
@@ -141,12 +142,14 @@ export interface MpArenaConfig {
   localUsername: string;
   localSkinId: SkinId;
   localWeaponId: WeaponId;
+  localWeaponEvolved?: boolean;
   localIsHost: boolean;
   localPerk: DuelPerkId | null;
   rivalUserId: string;
   rivalUsername: string;
   rivalSkinId: SkinId;
   rivalWeaponId: WeaponId;
+  rivalWeaponEvolved?: boolean;
   rivalPerk: DuelPerkId | null;
 }
 
@@ -263,6 +266,7 @@ export class MpArenaEngine {
     survivalTime: 0,
     skinId: 'cryo' as SkinId,
     weaponId: 'plasma_blade' as WeaponId,
+    weaponEvolved: false,
     username: 'Rival',
     perk: null as DuelPerkId | null,
     dashBurstActive: false,
@@ -407,6 +411,7 @@ export class MpArenaEngine {
       survivalTime: 0,
       skinId: this.config.rivalSkinId,
       weaponId: this.config.rivalWeaponId,
+      weaponEvolved: Boolean(this.config.rivalWeaponEvolved),
       username: this.config.rivalUsername,
       perk: rivalPerk,
       dashBurstActive: false,
@@ -607,6 +612,7 @@ export class MpArenaEngine {
     this.rival.survivalTime = state.survivalTime;
     this.rival.skinId = state.skinId;
     this.rival.weaponId = state.weaponId ?? 'plasma_blade';
+    this.rival.weaponEvolved = Boolean(state.weaponEvolved);
     this.rival.username = state.username;
     this.rival.perk = state.perk;
     this.rival.dashBurstActive = Boolean(state.dashBurstActive);
@@ -705,6 +711,9 @@ export class MpArenaEngine {
 
     const isOvercharged = this.config.localPerk === 'overcharged_blade';
     const weapon = getWeaponById(this.config.localWeaponId);
+    const localEvolved = Boolean(this.config.localWeaponEvolved);
+    const evoDef = WEAPON_EVOLUTIONS[this.config.localWeaponId];
+    // Fair 1v1 Arena strictly normalizes weapon mastery/evolution damage bonuses
     const dmg = isOvercharged ? Math.round(DUEL_BASE_DMG * 1.25) : DUEL_BASE_DMG;
     const radius = isOvercharged ? 98 : 82;
     const arc = isOvercharged ? 2.15 : 1.55;
@@ -731,6 +740,7 @@ export class MpArenaEngine {
       matchId: this.config.matchId,
       fromId: this.config.localUserId,
       weaponId: this.config.localWeaponId,
+      weaponEvolved: localEvolved,
       x: this.local.x,
       y: this.local.y,
       angle,
@@ -738,8 +748,8 @@ export class MpArenaEngine {
       radius,
       comboStep: step,
       damage: dmg,
-      color: isOvercharged ? '#fb923c' : weapon.edgeColor,
-      coreColor: isOvercharged ? '#fef08a' : weapon.coreColor,
+      color: isOvercharged ? '#fb923c' : localEvolved ? evoDef.edgeColor : weapon.edgeColor,
+      coreColor: isOvercharged ? '#fef08a' : localEvolved ? evoDef.coreColor : weapon.coreColor,
     };
 
     this.slashes.push({
@@ -1214,6 +1224,7 @@ export class MpArenaEngine {
       username: this.config.localUsername,
       skinId: this.config.localSkinId,
       weaponId: this.config.localWeaponId,
+      weaponEvolved: Boolean(this.config.localWeaponEvolved),
       matchId: this.config.matchId,
       x: Math.round(this.local.x),
       y: Math.round(this.local.y),
@@ -1331,6 +1342,7 @@ export class MpArenaEngine {
             this.local.hitFlash > 0,
             this.config.localSkinId,
             this.config.localWeaponId,
+            Boolean(this.config.localWeaponEvolved),
             this.config.localUsername,
             '#22d3ee',
             this.local.shieldHp,
@@ -1352,6 +1364,7 @@ export class MpArenaEngine {
             this.rival.hitFlash > 0,
             this.rival.skinId,
             this.rival.weaponId,
+            this.rival.weaponEvolved,
             this.rival.username,
             '#fb7185',
             this.rival.shieldHp,
@@ -1499,6 +1512,7 @@ export class MpArenaEngine {
     hitFlash: boolean,
     skinId: SkinId,
     weaponId: WeaponId,
+    weaponEvolved: boolean,
     label: string,
     ringColor: string,
     shieldHp: number,
@@ -1566,6 +1580,7 @@ export class MpArenaEngine {
         comboStep,
         bob,
         time: this.elapsedTime,
+        evolved: weaponEvolved,
       });
     }
 

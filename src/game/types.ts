@@ -33,6 +33,14 @@ export type WeaponId =
   | 'nova_starblade'
   | 'singularity_rail';
 
+export interface WeaponMasteryEntry {
+  masteryLevel: number; // 1 to 50
+  masteryXP: number; // progress toward next level
+  evolved: boolean;
+}
+
+export type WeaponMasteryMap = Record<WeaponId, WeaponMasteryEntry>;
+
 export type UpgradeKey =
   | 'maxHp'
   | 'bladeDmg'
@@ -106,6 +114,7 @@ export interface SaveData {
   unlockedSkins: SkinId[];
   selectedWeapon: WeaponId;
   unlockedWeapons: WeaponId[];
+  weaponMastery: WeaponMasteryMap;
   redeemedCodes: string[];
   settings: GameSettings;
 }
@@ -245,6 +254,7 @@ export interface MpPlayerMeta {
   username: string;
   skinId: SkinId;
   weaponId: WeaponId;
+  weaponEvolved?: boolean;
   isHost: boolean;
   perk: DuelPerkId | null;
   ready: boolean;
@@ -256,6 +266,7 @@ export interface MpPlayerStatePayload {
   username: string;
   skinId: SkinId;
   weaponId: WeaponId;
+  weaponEvolved?: boolean;
   matchId: string;
   x: number;
   y: number;
@@ -286,6 +297,7 @@ export interface MpSlashPayload {
   matchId: string;
   fromId: string;
   weaponId: WeaponId;
+  weaponEvolved?: boolean;
   x: number;
   y: number;
   angle: number;

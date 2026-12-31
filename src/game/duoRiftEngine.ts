@@ -21,6 +21,13 @@ import {
   getDuoProjectileOffsets,
   scaleDuoEnemyStats,
 } from './duoRift';
+import {
+  getMasteryDamageMultiplier,
+  MASTERY_XP_BOSS_KILL,
+  MASTERY_XP_ENEMY_KILL,
+  MASTERY_XP_TOWER_BREAK,
+  WEAPON_EVOLUTIONS,
+} from './mastery';
 import { createEventId, type ZoneMultiplayerSession } from './multiplayer';
 import { getSpriteBank, type SpriteBank } from './sprites';
 import { getSkinById, getWeaponById } from './storage';
@@ -249,6 +256,7 @@ interface PlayerActor {
   username: string;
   skinId: SkinId;
   weaponId: WeaponId;
+  weaponEvolved: boolean;
   x: number;
   y: number;
   vx: number;
@@ -336,6 +344,7 @@ export interface DuoRiftEngineConfig {
   save: SaveData;
   onHudUpdate: (hud: DuoRiftHudSnapshot) => void;
   onRunEnded: (payload: DuoRiftRunEndedPayload) => void;
+  onMasteryXpGain?: (weaponId: WeaponId, xp: number) => void;
 }
 
 export class DuoRiftEngine {
@@ -429,6 +438,9 @@ export class DuoRiftEngine {
   private localCritChance = 0.08;
   private localCryogonMult = 1;
   private localDashSpeedMult = 1;
+  private localWeaponEvolved = false;
+  private masteryDamageXpBuffer = 0;
+  private daggerSlashCount = 0;
 
   private partnerHasSeenState = false;
 
@@ -446,7 +458,10 @@ export class DuoRiftEngine {
     const save = config.save;
     const skin = getSkinById(config.localMeta.skinId);
     const maxHp = Math.round((100 + save.upgrades.maxHp * 20) * skin.perks.maxHpMult);
-    this.localDamage = (22 + save.upgrades.bladeDmg * 5) * skin.perks.damageMult;
+    const localMastery = save.weaponMastery?.[config.localMeta.weaponId];
+    const masteryDmgMult = getMasteryDamageMultiplier(localMastery, false);
+    this.localWeaponEvolved = Boolean(localMastery?.evolved || config.localMeta.weaponEvolved);
+    this.localDamage = (22 + save.upgrades.bladeDmg * 5) * skin.perks.damageMult * masteryDmgMult;
     this.localMoveSpeed = (228 + save.upgrades.moveSpeed * 12) * skin.perks.moveSpeedMult;
     this.localDashCooldown = Math.max(0.32, 0.88 - save.upgrades.dashCd * 0.055);
     this.localMagnet = (98 + save.upgrades.magnet * 18) * skin.perks.magnetMult;
@@ -463,6 +478,7 @@ export class DuoRiftEngine {
       username: config.localMeta.username,
       skinId: config.localMeta.skinId,
       weaponId: config.localMeta.weaponId,
+      weaponEvolved: this.localWeaponEvolved,
       x: localSpawnX,
       y: spawnY,
       vx: 0,
@@ -501,6 +517,7 @@ export class DuoRiftEngine {
       username: config.partnerMeta.username,
       skinId: config.partnerMeta.skinId,
       weaponId: config.partnerMeta.weaponId,
+      weaponEvolved: Boolean(config.partnerMeta.weaponEvolved),
       x: partnerSpawnX,
       y: spawnY,
       vx: 0,
@@ -681,6 +698,7 @@ export class DuoRiftEngine {
     this.partner.dashing = state.dashing;
     this.partner.skinId = state.skinId;
     this.partner.weaponId = state.weaponId;
+    this.partner.weaponEvolved = Boolean(state.weaponEvolved);
     this.partner.username = state.username;
     this.partner.hp = state.hp;
     this.partner.maxHp = Math.max(1, state.maxHp);
@@ -1485,6 +1503,7 @@ export class DuoRiftEngine {
         username: this.local.username,
         skinId: this.local.skinId,
         weaponId: this.local.weaponId,
+        weaponEvolved: this.local.weaponEvolved,
         matchId: this.config.matchId,
         x: Math.round(this.local.x * 10) / 10,
         y: Math.round(this.local.y * 10) / 10,
@@ -1629,6 +1648,8 @@ export class DuoRiftEngine {
     const p = this.local;
     const weapon = getWeaponById(p.weaponId);
     const skin = getSkinById(p.skinId);
+    const evolved = this.localWeaponEvolved;
+    const evoDef = WEAPON_EVOLUTIONS[p.weaponId];
     const overchargeMult = this.overchargeTimer > 0 ? 1.5 : 1;
 
     const isCrit = Math.random() < this.localCritChance;
@@ -1638,7 +1659,7 @@ export class DuoRiftEngine {
     p.comboResetTimer = 0.72;
 
     if (p.weaponId === 'twin_daggers') {
-      p.attackCooldown = 0.18;
+      p.attackCooldown = evolved ? 0.144 : 0.18;
       p.attackTimer = 0.13;
       p.squashX = 1.28;
       p.squashY = 0.78;
@@ -1647,7 +1668,61 @@ export class DuoRiftEngine {
       p.y += Math.sin(p.aimAngle) * 14;
       this.constrainToArena(p, 18);
       const dmg = Math.round(this.localDamage * 0.78 * overchargeMult * critMult);
-      this.executeMeleeArc(p.aimAngle, 1.55, 76, dmg, isCrit, 120, weapon.edgeColor, weapon.coreColor, comboStep, false);
+      this.executeMeleeArc(
+        p.aimAngle,
+        evolved ? 1.78 : 1.55,
+        evolved ? 84 : 76,
+        dmg,
+        isCrit,
+        120,
+        evolved ? evoDef.edgeColor : weapon.edgeColor,
+        evolved ? evoDef.coreColor : weapon.coreColor,
+        comboStep,
+        false
+      );
+      if (evolved) {
+        this.daggerSlashCount++;
+        if (this.daggerSlashCount % 5 === 0) {
+          const speed = 780;
+          const sx = p.x + Math.cos(p.aimAngle) * 20;
+          const sy = p.y + Math.sin(p.aimAngle) * 20;
+          const cloneDmg = Math.round(dmg * 1.45);
+          if (this.config.isHost) {
+            this.projectiles.push({
+              id: this.nextEntityId++,
+              x: sx,
+              y: sy,
+              vx: Math.cos(p.aimAngle) * speed,
+              vy: Math.sin(p.aimAngle) * speed,
+              radius: 10,
+              damage: cloneDmg,
+              life: 0.65,
+              fromPlayer: true,
+              ownerId: p.userId,
+              color: evoDef.auraColor,
+              coreColor: '#ffffff',
+              pierce: 99,
+              hitIds: new Set(),
+            });
+          } else {
+            this.session.sendCoopProjectileSpawn({
+              eventId: createEventId('proj'),
+              matchId: this.config.matchId,
+              fromId: p.userId,
+              x: sx,
+              y: sy,
+              vx: Math.cos(p.aimAngle) * speed,
+              vy: Math.sin(p.aimAngle) * speed,
+              radius: 10,
+              damage: cloneDmg,
+              life: 0.65,
+              color: evoDef.auraColor,
+              coreColor: '#ffffff',
+              pierce: 99,
+            });
+          }
+        }
+      }
       sound.playDaggerSlash(comboStep);
     } else if (p.weaponId === 'scatter_blaster') {
       p.attackCooldown = 0.36;
@@ -1659,10 +1734,12 @@ export class DuoRiftEngine {
       p.y -= Math.sin(p.aimAngle) * 5;
       this.constrainToArena(p, 18);
       const dmg = Math.round(this.localDamage * 0.68 * overchargeMult * critMult);
-      const spreads = [-0.2, 0, 0.2];
+      const spreads = evolved ? [-0.32, -0.16, 0, 0.16, 0.32] : [-0.2, 0, 0.2];
+      const pColor = evolved ? evoDef.edgeColor : weapon.edgeColor;
+      const pCore = evolved ? evoDef.coreColor : weapon.coreColor;
       for (const off of spreads) {
         const ang = p.aimAngle + off;
-        const speed = 640;
+        const speed = evolved ? 680 : 640;
         const sx = p.x + Math.cos(ang) * 20;
         const sy = p.y + Math.sin(ang) * 20;
         if (this.config.isHost) {
@@ -1672,13 +1749,13 @@ export class DuoRiftEngine {
             y: sy,
             vx: Math.cos(ang) * speed,
             vy: Math.sin(ang) * speed,
-            radius: 6,
+            radius: evolved ? 7 : 6,
             damage: dmg,
             life: 0.62,
             fromPlayer: true,
             ownerId: p.userId,
-            color: weapon.edgeColor,
-            coreColor: weapon.coreColor,
+            color: pColor,
+            coreColor: pCore,
             pierce: 0,
             hitIds: new Set(),
           });
@@ -1691,11 +1768,11 @@ export class DuoRiftEngine {
             y: sy,
             vx: Math.cos(ang) * speed,
             vy: Math.sin(ang) * speed,
-            radius: 6,
+            radius: evolved ? 7 : 6,
             damage: dmg,
             life: 0.62,
-            color: weapon.edgeColor,
-            coreColor: weapon.coreColor,
+            color: pColor,
+            coreColor: pCore,
             pierce: 0,
           });
         }
@@ -1705,6 +1782,7 @@ export class DuoRiftEngine {
         matchId: this.config.matchId,
         fromId: p.userId,
         weaponId: p.weaponId,
+        weaponEvolved: evolved,
         x: p.x,
         y: p.y,
         angle: p.aimAngle,
@@ -1712,8 +1790,8 @@ export class DuoRiftEngine {
         radius: 42,
         comboStep,
         damage: dmg,
-        color: weapon.edgeColor,
-        coreColor: weapon.coreColor,
+        color: pColor,
+        coreColor: pCore,
       });
       sound.playBlasterShot();
     } else if (p.weaponId === 'solar_hammer') {
@@ -1722,21 +1800,39 @@ export class DuoRiftEngine {
       p.squashX = 1.32;
       p.squashY = 0.72;
       const dmg = Math.round(this.localDamage * 1.65 * overchargeMult * critMult);
-      this.executeMeleeArc(p.aimAngle, Math.PI * 2, 112, dmg, isCrit, 250, weapon.edgeColor, weapon.coreColor, comboStep, true, 0.75);
+      const hRad = evolved ? 146 : 112;
+      const hEdge = evolved ? evoDef.edgeColor : weapon.edgeColor;
+      const hCore = evolved ? evoDef.coreColor : weapon.coreColor;
+      this.executeMeleeArc(p.aimAngle, Math.PI * 2, hRad, dmg, isCrit, 250, hEdge, hCore, comboStep, true, 0.75);
       this.shockwaves.push({
         x: p.x,
         y: p.y,
         radius: 18,
-        maxRadius: 138,
+        maxRadius: evolved ? 180 : 138,
         speed: 480,
-        thickness: 14,
-        color: weapon.edgeColor,
-        coreColor: weapon.coreColor,
+        thickness: evolved ? 16 : 14,
+        color: hEdge,
+        coreColor: hCore,
         damage: 0,
         fromPlayer: true,
         hitIds: new Set(),
       });
-      this.addShake(7, 0.16);
+      if (evolved) {
+        this.shockwaves.push({
+          x: p.x,
+          y: p.y,
+          radius: 8,
+          maxRadius: 215,
+          speed: 330,
+          thickness: 10,
+          color: '#fb923c',
+          coreColor: '#fef08a',
+          damage: 0,
+          fromPlayer: true,
+          hitIds: new Set(),
+        });
+      }
+      this.addShake(evolved ? 9 : 7, 0.16);
       sound.playHammerSlam();
     } else if (p.weaponId === 'soulreaper_scythe') {
       p.attackCooldown = 0.32;
@@ -1744,17 +1840,29 @@ export class DuoRiftEngine {
       p.squashX = 1.26;
       p.squashY = 0.8;
       const dmg = Math.round(this.localDamage * 1.42 * overchargeMult * critMult);
-      this.executeMeleeArc(p.aimAngle, 2.55, 114, dmg, isCrit, 190, '#10b981', '#a7f3d0', 2, false);
-      // Simple co-op soul steal: +5 HP every 3rd swing hitting an enemy (approximated via combo step 2)
-      if (comboStep === 2) {
-        p.hp = Math.min(p.maxHp, p.hp + 5);
+      this.executeMeleeArc(
+        p.aimAngle,
+        evolved ? 2.85 : 2.55,
+        evolved ? 128 : 114,
+        dmg,
+        isCrit,
+        190,
+        evolved ? evoDef.edgeColor : '#10b981',
+        evolved ? evoDef.coreColor : '#a7f3d0',
+        2,
+        false
+      );
+      const shouldHeal = evolved ? comboStep % 2 === 1 : comboStep === 2;
+      const healAmt = evolved ? 8 : 5;
+      if (shouldHeal) {
+        p.hp = Math.min(p.maxHp, p.hp + healAmt);
         this.spawnBurst(p.x, p.y, '#34d399', 8, 120);
         this.floatingTexts.push({
           x: p.x,
           y: p.y - 24,
           vx: 0,
           vy: -48,
-          text: '+5 HP',
+          text: `+${healAmt} HP`,
           color: '#6ee7b7',
           life: 0.7,
           maxLife: 0.7,
@@ -1768,44 +1876,60 @@ export class DuoRiftEngine {
       p.squashX = 1.25;
       p.squashY = 0.8;
       const dmg = Math.round(this.localDamage * 1.52 * overchargeMult * critMult);
-      this.executeMeleeArc(p.aimAngle, 2.2, 110, dmg, isCrit, 195, '#facc15', '#ffffff', comboStep, false);
-      // Piercing golden crescent wave on every swing
+      this.executeMeleeArc(
+        p.aimAngle,
+        evolved ? 2.45 : 2.2,
+        evolved ? 122 : 110,
+        dmg,
+        isCrit,
+        195,
+        evolved ? evoDef.edgeColor : '#facc15',
+        '#ffffff',
+        comboStep,
+        false
+      );
+      // Piercing golden crescent waves (triple wave when evolved!)
+      const waveOffsets = evolved ? [-0.26, 0, 0.26] : [0];
       const speed = 580;
-      const sx = p.x + Math.cos(p.aimAngle) * 26;
-      const sy = p.y + Math.sin(p.aimAngle) * 26;
-      if (this.config.isHost) {
-        this.projectiles.push({
-          id: this.nextEntityId++,
-          x: sx,
-          y: sy,
-          vx: Math.cos(p.aimAngle) * speed,
-          vy: Math.sin(p.aimAngle) * speed,
-          radius: 18,
-          damage: Math.round(dmg * 0.78),
-          life: 0.65,
-          fromPlayer: true,
-          ownerId: p.userId,
-          color: '#facc15',
-          coreColor: '#ffffff',
-          pierce: 99,
-          hitIds: new Set(),
-        });
-      } else {
-        this.session.sendCoopProjectileSpawn({
-          eventId: createEventId('proj'),
-          matchId: this.config.matchId,
-          fromId: p.userId,
-          x: sx,
-          y: sy,
-          vx: Math.cos(p.aimAngle) * speed,
-          vy: Math.sin(p.aimAngle) * speed,
-          radius: 18,
-          damage: Math.round(dmg * 0.78),
-          life: 0.65,
-          color: '#facc15',
-          coreColor: '#ffffff',
-          pierce: 99,
-        });
+      for (const off of waveOffsets) {
+        const ang = p.aimAngle + off;
+        const sx = p.x + Math.cos(ang) * 26;
+        const sy = p.y + Math.sin(ang) * 26;
+        const waveDmg = Math.round(dmg * 0.78);
+        if (this.config.isHost) {
+          this.projectiles.push({
+            id: this.nextEntityId++,
+            x: sx,
+            y: sy,
+            vx: Math.cos(ang) * speed,
+            vy: Math.sin(ang) * speed,
+            radius: 18,
+            damage: waveDmg,
+            life: 0.65,
+            fromPlayer: true,
+            ownerId: p.userId,
+            color: '#facc15',
+            coreColor: '#ffffff',
+            pierce: 99,
+            hitIds: new Set(),
+          });
+        } else {
+          this.session.sendCoopProjectileSpawn({
+            eventId: createEventId('proj'),
+            matchId: this.config.matchId,
+            fromId: p.userId,
+            x: sx,
+            y: sy,
+            vx: Math.cos(ang) * speed,
+            vy: Math.sin(ang) * speed,
+            radius: 18,
+            damage: waveDmg,
+            life: 0.65,
+            color: '#facc15',
+            coreColor: '#ffffff',
+            pierce: 99,
+          });
+        }
       }
       sound.playSlash(2);
     } else if (p.weaponId === 'singularity_rail') {
@@ -1819,8 +1943,9 @@ export class DuoRiftEngine {
       const y1 = p.y + Math.sin(p.aimAngle) * 24;
       const x2 = x1 + Math.cos(p.aimAngle) * beamLen;
       const y2 = y1 + Math.sin(p.aimAngle) * beamLen;
-      // Instant piercing cosmic rail projectile + mini black-hole pull VFX ring
       const speed = 1050;
+      const rRad = evolved ? 22 : 16;
+      const rColor = evolved ? evoDef.auraColor : '#e879f9';
       if (this.config.isHost) {
         this.projectiles.push({
           id: this.nextEntityId++,
@@ -1828,25 +1953,27 @@ export class DuoRiftEngine {
           y: y1,
           vx: Math.cos(p.aimAngle) * speed,
           vy: Math.sin(p.aimAngle) * speed,
-          radius: 16,
+          radius: rRad,
           damage: dmg,
           life: 0.72,
           fromPlayer: true,
           ownerId: p.userId,
-          color: '#e879f9',
+          color: rColor,
           coreColor: '#ffffff',
           pierce: 99,
           hitIds: new Set(),
         });
         // Gently pull nearby grounded non-boss enemies toward the beam line
+        const pullRadius = evolved ? 155 : 110;
+        const pullStrength = evolved ? 0.24 : 0.14;
         for (const e of this.enemies) {
           if (e.isBoss || (e.role === 'sniper' && !e.towerCollapsed && e.towerHp > 0)) continue;
           const distToRay = Math.abs(
             (y2 - y1) * e.x - (x2 - x1) * e.y + x2 * y1 - y2 * x1
           ) / beamLen;
-          if (distToRay < 110) {
-            e.x += (x1 + Math.cos(p.aimAngle) * 220 - e.x) * 0.14;
-            e.y += (y1 + Math.sin(p.aimAngle) * 220 - e.y) * 0.14;
+          if (distToRay < pullRadius) {
+            e.x += (x1 + Math.cos(p.aimAngle) * 220 - e.x) * pullStrength;
+            e.y += (y1 + Math.sin(p.aimAngle) * 220 - e.y) * pullStrength;
           }
         }
       } else {
@@ -1858,10 +1985,10 @@ export class DuoRiftEngine {
           y: y1,
           vx: Math.cos(p.aimAngle) * speed,
           vy: Math.sin(p.aimAngle) * speed,
-          radius: 16,
+          radius: rRad,
           damage: dmg,
           life: 0.72,
-          color: '#e879f9',
+          color: rColor,
           coreColor: '#ffffff',
           pierce: 99,
         });
@@ -1869,17 +1996,17 @@ export class DuoRiftEngine {
       this.shockwaves.push({
         x: x1 + Math.cos(p.aimAngle) * 220,
         y: y1 + Math.sin(p.aimAngle) * 220,
-        radius: 68,
+        radius: evolved ? 92 : 68,
         maxRadius: 12,
         speed: -120,
-        thickness: 8,
-        color: '#a855f7',
-        coreColor: '#38bdf8',
+        thickness: evolved ? 11 : 8,
+        color: evolved ? '#67e8f9' : '#a855f7',
+        coreColor: evolved ? '#f0abfc' : '#38bdf8',
         damage: 0,
         fromPlayer: true,
         hitIds: new Set(),
       });
-      this.addShake(6, 0.14);
+      this.addShake(evolved ? 8 : 6, 0.14);
       sound.playBossSolarBeam();
     } else {
       // Cryo Plasma Blade
@@ -1891,13 +2018,13 @@ export class DuoRiftEngine {
       const dmg = Math.round(this.localDamage * (isFinisher ? 1.35 : 1.0) * overchargeMult * critMult);
       this.executeMeleeArc(
         p.aimAngle,
-        isFinisher ? 2.2 : 1.75,
-        isFinisher ? 104 : 88,
+        isFinisher ? (evolved ? 2.55 : 2.2) : (evolved ? 2.1 : 1.75),
+        isFinisher ? (evolved ? 122 : 104) : (evolved ? 104 : 88),
         dmg,
         isCrit,
         isFinisher ? 210 : 145,
-        skin.bladeEdge,
-        skin.bladeCore,
+        evolved ? evoDef.edgeColor : skin.bladeEdge,
+        evolved ? evoDef.coreColor : skin.bladeCore,
         comboStep,
         false
       );
@@ -1939,6 +2066,7 @@ export class DuoRiftEngine {
       matchId: this.config.matchId,
       fromId: p.userId,
       weaponId: p.weaponId,
+      weaponEvolved: p.weaponEvolved,
       x: p.x,
       y: p.y,
       angle,
@@ -1978,6 +2106,15 @@ export class DuoRiftEngine {
           knockback,
           stunDuration,
         });
+        // Guest awards local buffered mastery XP on hits
+        if (this.config.onMasteryXpGain) {
+          this.masteryDamageXpBuffer += damage * 0.05;
+          if (this.masteryDamageXpBuffer >= 2) {
+            const whole = Math.floor(this.masteryDamageXpBuffer);
+            this.masteryDamageXpBuffer -= whole;
+            this.config.onMasteryXpGain(this.local.weaponId, whole);
+          }
+        }
       }
     }
     if (hitAny) {
@@ -2862,11 +2999,22 @@ export class DuoRiftEngine {
         this.addShake(7, 0.2);
         sound.playSlam();
         this.spawnFloatingText(enemy.x, enemy.y - 42, 'TOWER DOWN!', '#fde047', 1.05);
+        if (attackerId === this.local.userId) {
+          this.config.onMasteryXpGain?.(this.local.weaponId, MASTERY_XP_TOWER_BREAK);
+        }
       }
       return;
     }
 
     enemy.hp -= damage;
+    if (attackerId === this.local.userId && this.config.onMasteryXpGain) {
+      this.masteryDamageXpBuffer += damage * 0.05;
+      if (this.masteryDamageXpBuffer >= 2) {
+        const whole = Math.floor(this.masteryDamageXpBuffer);
+        this.masteryDamageXpBuffer -= whole;
+        this.config.onMasteryXpGain(this.local.weaponId, whole);
+      }
+    }
     enemy.hitFlash = 0.14;
     enemy.hitDirX = Math.cos(hitAngle);
     enemy.hitDirY = Math.sin(hitAngle);
@@ -2911,7 +3059,13 @@ export class DuoRiftEngine {
     if (shouldDefeatBoss(enemy)) {
       this.enemies = this.enemies.filter((e) => e.id !== enemy.id);
       this.enemiesDefeated++;
-      if (attackerId === this.local.userId) this.local.enemiesDefeated++;
+      if (attackerId === this.local.userId) {
+        this.local.enemiesDefeated++;
+        this.config.onMasteryXpGain?.(
+          this.local.weaponId,
+          enemy.isBoss ? MASTERY_XP_BOSS_KILL : MASTERY_XP_ENEMY_KILL
+        );
+      }
       this.comboCount++;
       this.comboTimer = 3.2;
 
@@ -3644,6 +3798,7 @@ export class DuoRiftEngine {
         comboStep: p.comboStep,
         bob: bob * 0.4,
         time: this.clock,
+        evolved: p.weaponEvolved,
       });
       ctx.restore();
     }

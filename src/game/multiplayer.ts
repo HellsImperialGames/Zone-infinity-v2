@@ -195,6 +195,7 @@ export interface JoinRoomOptions {
   username: string;
   skinId: SkinId;
   weaponId: WeaponId;
+  weaponEvolved?: boolean;
   isHost: boolean;
   initialMode: MpMode;
   initialDifficulty?: DuoDifficulty;
@@ -207,6 +208,7 @@ export class ZoneMultiplayerSession {
   public readonly username: string;
   public readonly skinId: SkinId;
   public readonly weaponId: WeaponId;
+  public readonly weaponEvolved: boolean;
   public isHost: boolean;
 
   private channel: RealtimeChannel | null = null;
@@ -230,6 +232,7 @@ export class ZoneMultiplayerSession {
     this.username = opts.username;
     this.skinId = opts.skinId;
     this.weaponId = opts.weaponId;
+    this.weaponEvolved = Boolean(opts.weaponEvolved);
     this.isHost = opts.isHost;
     this.currentMode = opts.initialMode;
     this.currentDifficulty = opts.initialDifficulty ?? 'standard';
@@ -286,6 +289,7 @@ export class ZoneMultiplayerSession {
           username: typeof latest.username === 'string' ? latest.username : 'Ranger',
           skinId: (typeof latest.skinId === 'string' ? latest.skinId : 'cryo') as SkinId,
           weaponId: (typeof latest.weaponId === 'string' ? latest.weaponId : 'plasma_blade') as WeaponId,
+          weaponEvolved: Boolean(latest.weaponEvolved),
           isHost: Boolean(latest.isHost),
           perk: (latest.perk as DuelPerkId | null) ?? null,
           ready: Boolean(latest.ready),
@@ -506,6 +510,7 @@ export class ZoneMultiplayerSession {
       username: this.username,
       skinId: this.skinId,
       weaponId: this.weaponId,
+      weaponEvolved: this.weaponEvolved,
       isHost: this.isHost,
       perk: this.localPerk,
       ready: this.localReady,

@@ -652,6 +652,78 @@ class SoundEngine {
     osc.start(now);
     osc.stop(now + 0.14);
   }
+
+  playMasteryLevelUp(): void {
+    const ctx = this.getCtx();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    [523.25, 659.25, 987.77].forEach((freq, i) => {
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = 'triangle';
+      const t = now + i * 0.055;
+      osc.frequency.setValueAtTime(freq, t);
+      g.gain.setValueAtTime(0.085, t);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.22);
+      osc.connect(g);
+      g.connect(ctx.destination);
+      osc.start(t);
+      osc.stop(t + 0.24);
+    });
+  }
+
+  playWeaponEvolve(): void {
+    const ctx = this.getCtx();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+
+    // 1) Forge strike impact
+    const anvil = ctx.createOscillator();
+    const aGain = ctx.createGain();
+    anvil.type = 'square';
+    anvil.frequency.setValueAtTime(1180, now);
+    anvil.frequency.exponentialRampToValueAtTime(210, now + 0.22);
+    aGain.gain.setValueAtTime(0.11, now);
+    aGain.gain.exponentialRampToValueAtTime(0.001, now + 0.25);
+    anvil.connect(aGain);
+    aGain.connect(ctx.destination);
+    anvil.start(now);
+    anvil.stop(now + 0.26);
+
+    // 2) Rising power swell
+    const swell = ctx.createOscillator();
+    const lp = ctx.createBiquadFilter();
+    const sGain = ctx.createGain();
+    swell.type = 'sawtooth';
+    swell.frequency.setValueAtTime(130.81, now + 0.05);
+    swell.frequency.exponentialRampToValueAtTime(523.25, now + 0.85);
+    lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(320, now + 0.05);
+    lp.frequency.exponentialRampToValueAtTime(3800, now + 0.85);
+    sGain.gain.setValueAtTime(0.01, now + 0.05);
+    sGain.gain.linearRampToValueAtTime(0.12, now + 0.6);
+    sGain.gain.exponentialRampToValueAtTime(0.001, now + 1.05);
+    swell.connect(lp);
+    lp.connect(sGain);
+    sGain.connect(ctx.destination);
+    swell.start(now + 0.05);
+    swell.stop(now + 1.08);
+
+    // 3) Golden-prismatic triumphant chord cascade
+    [523.25, 659.25, 783.99, 1046.5, 1318.51, 1567.98, 2093.0].forEach((freq, i) => {
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = i >= 4 ? 'sine' : 'triangle';
+      const t = now + 0.22 + i * 0.08;
+      osc.frequency.setValueAtTime(freq, t);
+      g.gain.setValueAtTime(i >= 5 ? 0.11 : 0.09, t);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.55);
+      osc.connect(g);
+      g.connect(ctx.destination);
+      osc.start(t);
+      osc.stop(t + 0.58);
+    });
+  }
 }
 
 export const sound = new SoundEngine();

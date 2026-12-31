@@ -1,4 +1,9 @@
 import {
+  createDefaultMasteryMap,
+  mergeWeaponMasteryMaps,
+  sanitizeWeaponMasteryMap,
+} from './mastery';
+import {
   ACHIEVEMENT_DEFINITIONS,
   ensureFreshDailyQuests,
   rollDailyQuests,
@@ -425,6 +430,7 @@ export function createDefaultSave(): SaveData {
     unlockedSkins: ['cryo'],
     selectedWeapon: 'plasma_blade',
     unlockedWeapons: ['plasma_blade'],
+    weaponMastery: createDefaultMasteryMap(),
     redeemedCodes: [],
     settings: {
       sfxEnabled: true,
@@ -530,6 +536,7 @@ export function sanitizeSaveData(parsed: Partial<SaveData> | null | undefined): 
     unlockedSkins,
     selectedWeapon,
     unlockedWeapons,
+    weaponMastery: sanitizeWeaponMasteryMap(parsed.weaponMastery),
     redeemedCodes: Array.isArray(parsed.redeemedCodes)
       ? parsed.redeemedCodes.filter((c): c is string => typeof c === 'string')
       : [],
@@ -755,6 +762,7 @@ export function mergeSaveData(localRaw: SaveData, cloudRaw: SaveData): SaveData 
     unlockedSkins,
     selectedWeapon,
     unlockedWeapons,
+    weaponMastery: mergeWeaponMasteryMaps(local.weaponMastery, cloud.weaponMastery),
     redeemedCodes,
     settings: local.settings,
   });

@@ -38,6 +38,13 @@ import { injectPixelAppIcon } from './game/appIcon';
 import { sound } from './game/audio';
 import { DuoRiftEngine } from './game/duoRiftEngine';
 import { ZoneInfinityEngine } from './game/engine';
+import {
+  addWeaponMasteryXp,
+  canEvolveWeapon,
+  createDefaultWeaponMastery,
+  MASTERY_MAX_LEVEL,
+  WEAPON_EVOLUTIONS,
+} from './game/mastery';
 import { MpArenaEngine } from './game/mpEngine';
 import {
   generateRoomCode,
@@ -438,6 +445,54 @@ export default function App() {
     }
   }, []);
 
+  const handleMasteryXpGain = useCallback(
+    (weaponId: WeaponId, xp: number) => {
+      if (xp <= 0 || !Number.isFinite(xp)) return;
+      let levelsGained = 0;
+      let reachedMax = false;
+      let newLevel = 1;
+      commitSave((prev) => {
+        const current = prev.weaponMastery?.[weaponId] ?? createDefaultWeaponMastery();
+        const res = addWeaponMasteryXp(current, weaponId, xp);
+        levelsGained = res.levelsGained;
+        reachedMax = res.reachedMax;
+        newLevel = res.entry.masteryLevel;
+        if (
+          res.entry.masteryLevel === current.masteryLevel &&
+          res.entry.masteryXP === current.masteryXP
+        ) {
+          return prev;
+        }
+        return {
+          ...prev,
+          weaponMastery: {
+            ...prev.weaponMastery,
+            [weaponId]: res.entry,
+          },
+        };
+      });
+      if (levelsGained > 0) {
+        sound.playMasteryLevelUp();
+        const weaponDef = WEAPON_DEFINITIONS.find((w) => w.id === weaponId);
+        const wName = weaponDef?.name ?? weaponId;
+        enqueueToasts([
+          {
+            kind: 'achievement',
+            title: reachedMax
+              ? `${wName} Mastery Lv. 50!`
+              : `${wName} Mastery Lv. ${newLevel}`,
+            subtitle: reachedMax
+              ? `Ready to evolve into ${WEAPON_EVOLUTIONS[weaponId].evolvedName}!`
+              : `+${((newLevel - 1) * 0.4).toFixed(1)}% base damage bonus`,
+            reward: 0,
+          },
+        ]);
+        void pushCloudSave();
+      }
+    },
+    [commitSave, enqueueToasts, pushCloudSave]
+  );
+
   const syncFromCloudOnLogin = useCallback(async (activeUser: User) => {
     if (typeof navigator !== 'undefined' && !navigator.onLine) {
       setIsOnline(false);
@@ -827,6 +882,9 @@ export default function App() {
         username: displayName,
         skinId: saveRef.current.selectedSkin,
         weaponId: saveRef.current.selectedWeapon,
+        weaponEvolved: Boolean(
+          saveRef.current.weaponMastery?.[saveRef.current.selectedWeapon]?.evolved
+        ),
         isHost,
         initialMode,
         initialDifficulty: mpDifficultyRef.current,
@@ -1000,12 +1058,16 @@ export default function App() {
         localUsername: getDisplayUsernameFromUser(user) || 'Ranger',
         localSkinId: saveRef.current.selectedSkin,
         localWeaponId: saveRef.current.selectedWeapon,
+        localWeaponEvolved: Boolean(
+          saveRef.current.weaponMastery?.[saveRef.current.selectedWeapon]?.evolved
+        ),
         localIsHost: mpIsHost,
         localPerk: mpMode === 'duel_1v1' ? mpLocalPerkRef.current : null,
         rivalUserId: rivalMeta?.userId ?? 'rival',
         rivalUsername: rivalMeta?.username ?? 'Rival',
         rivalSkinId: rivalMeta?.skinId ?? 'cryo',
         rivalWeaponId: rivalMeta?.weaponId ?? 'plasma_blade',
+        rivalWeaponEvolved: Boolean(rivalMeta?.weaponEvolved),
         rivalPerk: mpMode === 'duel_1v1' ? mpRivalPerkRef.current : null,
       },
       {
@@ -1059,6 +1121,9 @@ export default function App() {
       username: displayName,
       skinId: saveRef.current.selectedSkin,
       weaponId: saveRef.current.selectedWeapon,
+      weaponEvolved: Boolean(
+        saveRef.current.weaponMastery?.[saveRef.current.selectedWeapon]?.evolved
+      ),
       isHost: mpIsHost,
       perk: null,
       ready: true,
@@ -1087,6 +1152,7 @@ export default function App() {
       partnerMeta,
       save: saveRef.current,
       onHudUpdate: (snap) => setDuoRiftHud(snap),
+      onMasteryXpGain: handleMasteryXpGain,
       onRunEnded: (payload) => {
         const res: MpMatchResult = {
           matchId: mpMatchId,
@@ -1119,7 +1185,7 @@ export default function App() {
       engine.destroy();
       duoRiftEngineRef.current = null;
     };
-  }, [finalizeMatchResult, mpDifficulty, mpIsHost, mpMatchId, mpMatchSeed, mpMatchStartAt, mpMode, mpPhase]);
+  }, [finalizeMatchResult, handleMasteryXpGain, mpDifficulty, mpIsHost, mpMatchId, mpMatchSeed, mpMatchStartAt, mpMode, mpPhase]);
 
   // Zone Rush live state broadcast & elimination hook
   useEffect(() => {
@@ -1306,6 +1372,7 @@ export default function App() {
           }));
         }
       },
+      onMasteryXpGain: handleMasteryXpGain,
     });
 
     engineRef.current = engine;
@@ -1337,7 +1404,7 @@ export default function App() {
       engine.destroy();
       engineRef.current = null;
     };
-  }, [bumpDailyQuest, commitSave, pushCloudSave]);
+  }, [bumpDailyQuest, commitSave, handleMasteryXpGain, pushCloudSave]);
 
   // Desktop keyboard support + Pause toggle
   useEffect(() => {
@@ -1487,6 +1554,35 @@ export default function App() {
       unlockedWeapons: [...prev.unlockedWeapons, weaponId],
       selectedWeapon: weaponId,
     }));
+    void pushCloudSave();
+  };
+
+  const handleEvolveWeapon = (weaponId: WeaponId) => {
+    if (!saveRef.current.unlockedWeapons.includes(weaponId)) return;
+    const entry = saveRef.current.weaponMastery?.[weaponId];
+    if (!canEvolveWeapon(entry)) return;
+    sound.playWeaponEvolve();
+    const evo = WEAPON_EVOLUTIONS[weaponId];
+    commitSave((prev) => ({
+      ...prev,
+      selectedWeapon: weaponId,
+      weaponMastery: {
+        ...prev.weaponMastery,
+        [weaponId]: {
+          masteryLevel: MASTERY_MAX_LEVEL,
+          masteryXP: 0,
+          evolved: true,
+        },
+      },
+    }));
+    enqueueToasts([
+      {
+        kind: 'achievement',
+        title: `EVOLVED: ${evo.evolvedName}!`,
+        subtitle: '+35% DMG & signature evolved ability unlocked',
+        reward: 0,
+      },
+    ]);
     void pushCloudSave();
   };
 
@@ -2138,6 +2234,7 @@ export default function App() {
           onBuyUpgrade={handleBuyUpgrade}
           onBuyOrEquipSkin={handleBuyOrEquipSkin}
           onBuyOrEquipWeapon={handleBuyOrEquipWeapon}
+          onEvolveWeapon={handleEvolveWeapon}
         />
       )}
 

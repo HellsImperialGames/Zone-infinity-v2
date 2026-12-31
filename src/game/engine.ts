@@ -19,6 +19,13 @@ import {
   shouldTriggerTransformation,
   type BossMinionSpec,
 } from './bosses';
+import {
+  getMasteryDamageMultiplier,
+  MASTERY_XP_BOSS_KILL,
+  MASTERY_XP_ENEMY_KILL,
+  MASTERY_XP_TOWER_BREAK,
+  WEAPON_EVOLUTIONS,
+} from './mastery';
 import { getSpriteBank, type SpriteBank } from './sprites';
 import { getSkinById } from './storage';
 import { drawHeldWeapon } from './weaponSprites';
@@ -32,6 +39,7 @@ import type {
   GameScreen,
   HudSnapshot,
   SaveData,
+  WeaponId,
 } from './types';
 
 const TILE_PX = 64;
@@ -111,6 +119,9 @@ interface Enemy {
   towerCollapsed: boolean;
   towerShake: number;
   towerDropOffset: number;
+  voidBurnTimer?: number;
+  voidBurnTick?: number;
+  voidBurnDmg?: number;
 }
 
 interface ShockwaveRing {
@@ -167,6 +178,9 @@ interface Projectile {
   pierce: number;
   hitIds: Set<number>;
   crescent?: boolean;
+  voidBurnDmg?: number;
+  homing?: boolean;
+  pierceTowers?: boolean;
 }
 
 interface RailBeamEffect {
@@ -178,6 +192,7 @@ interface RailBeamEffect {
   maxLife: number;
   color: string;
   coreColor: string;
+  wide?: boolean;
 }
 
 interface BlackHoleVortex {
@@ -187,6 +202,8 @@ interface BlackHoleVortex {
   life: number;
   maxLife: number;
   color: string;
+  strong?: boolean;
+  implosionDmg?: number;
 }
 
 interface Pickup {
@@ -278,6 +295,7 @@ export interface EngineCallbacks {
   onCryogonsCollected: (amount: number) => void;
   onZoneCleared: (zonesClearedThisRun: number) => void;
   onBossDefeated: (mode: GameMode) => void;
+  onMasteryXpGain?: (weaponId: WeaponId, xp: number) => void;
 }
 
 export class ZoneInfinityEngine {
@@ -361,7 +379,10 @@ export class ZoneInfinityEngine {
     bladeGlow: 0,
     overchargeTimer: 0,
     scytheHitCount: 0,
+    bladeHitCount: 0,
+    daggerSlashCount: 0,
   };
+  private masteryDamageXpBuffer = 0;
   private overchargeSpawnTimer = 6.5;
 
   // Entities
@@ -1526,13 +1547,20 @@ export class ZoneInfinityEngine {
     this.player.comboResetTimer = 0.65;
     this.player.bladeGlow = 0.25;
 
-    const baseDmg = Math.round((26 + save.upgrades.bladeDmg * 8) * skin.perks.damageMult);
+    const masteryEntry = save.weaponMastery?.[weaponId];
+    const isEvolved = Boolean(masteryEntry?.evolved);
+    const evoDef = isEvolved ? WEAPON_EVOLUTIONS[weaponId] : null;
+    const masteryDmgMult = getMasteryDamageMultiplier(masteryEntry, false);
+    const baseDmg = Math.round(
+      (26 + save.upgrades.bladeDmg * 8) * skin.perks.damageMult * masteryDmgMult
+    );
     const critChance = 0.1 + save.upgrades.critChance * 0.06;
 
     // 1. TWIN FROST DAGGERS: +35% attack speed & forward dash-step on every slash
+    //    Evolved (Phantom Blizzard Fangs): +20% more atk spd & Shadow Clone ice dagger every 5th slash
     if (weaponId === 'twin_daggers') {
-      this.player.attackTimer = 0.175 * overchargeSpeedMult; // ~35% faster than blade
-      const dashStepDist = 20;
+      this.player.attackTimer = (isEvolved ? 0.146 : 0.175) * overchargeSpeedMult;
+      const dashStepDist = isEvolved ? 24 : 20;
       this.afterimages.push({
         x: this.player.x,
         y: this.player.y,
@@ -1545,8 +1573,8 @@ export class ZoneInfinityEngine {
       this.player.y += Math.sin(angle) * dashStepDist;
       this.clampEntityToArena(this.player);
 
-      const slashRadius = 78;
-      const slashArc = Math.PI * 0.72;
+      const slashRadius = isEvolved ? 90 : 78;
+      const slashArc = Math.PI * (isEvolved ? 0.8 : 0.72);
       this.slashes.push({
         x: this.player.x,
         y: this.player.y,
@@ -1556,10 +1584,33 @@ export class ZoneInfinityEngine {
         life: 0.12,
         maxLife: 0.12,
         comboStep: step,
-        color: '#22d3ee',
+        color: isEvolved ? '#67e8f9' : '#22d3ee',
         coreColor: '#ffffff',
       });
       sound.playDaggerSlash(step);
+
+      if (isEvolved) {
+        this.player.daggerSlashCount += 1;
+        if (this.player.daggerSlashCount % 5 === 0) {
+          this.projectiles.push({
+            x: this.player.x + Math.cos(angle) * 24,
+            y: this.player.y + Math.sin(angle) * 24,
+            vx: Math.cos(angle) * 680,
+            vy: Math.sin(angle) * 680,
+            radius: 14,
+            damage: Math.round(baseDmg * 1.15),
+            life: 0.62,
+            maxLife: 0.62,
+            fromPlayer: true,
+            color: '#67e8f9',
+            coreColor: '#ffffff',
+            pierce: 4,
+            hitIds: new Set(),
+            crescent: true,
+          });
+          this.spawnBurst(this.player.x, this.player.y, '#a5f3fc', 7, 140);
+        }
+      }
 
       let hitAny = false;
       let critAny = false;
@@ -1587,9 +1638,10 @@ export class ZoneInfinityEngine {
     }
 
     // 2. VOID SCATTER BLASTER: 3-bolt ranged plasma shotgun spread
+    //    Evolved (Abyssal Rift Cannon): 5-bolt spread + void burn DoT
     if (weaponId === 'scatter_blaster') {
       this.player.attackTimer = 0.42 * overchargeSpeedMult;
-      const spreadAngles = [-0.21, 0, 0.21];
+      const spreadAngles = isEvolved ? [-0.34, -0.17, 0, 0.17, 0.34] : [-0.21, 0, 0.21];
       const muzzleX = this.player.x + Math.cos(angle) * 26;
       const muzzleY = this.player.y + Math.sin(angle) * 26;
 
@@ -1598,17 +1650,18 @@ export class ZoneInfinityEngine {
         this.projectiles.push({
           x: muzzleX,
           y: muzzleY,
-          vx: Math.cos(shotAng) * 560,
-          vy: Math.sin(shotAng) * 560,
-          radius: 10,
+          vx: Math.cos(shotAng) * (isEvolved ? 610 : 560),
+          vy: Math.sin(shotAng) * (isEvolved ? 610 : 560),
+          radius: isEvolved ? 11 : 10,
           damage: Math.round(baseDmg * 0.62),
-          life: 0.68,
-          maxLife: 0.68,
+          life: 0.72,
+          maxLife: 0.72,
           fromPlayer: true,
-          color: '#a855f7',
+          color: isEvolved ? '#e879f9' : '#a855f7',
           coreColor: '#faf5ff',
-          pierce: 1,
+          pierce: isEvolved ? 2 : 1,
           hitIds: new Set(),
+          voidBurnDmg: isEvolved ? Math.max(4, Math.round(baseDmg * 0.24)) : undefined,
         });
       }
       // Subtle shotgun recoil kick
@@ -1616,18 +1669,19 @@ export class ZoneInfinityEngine {
       this.player.y -= Math.sin(angle) * 6;
       this.clampEntityToArena(this.player);
 
-      this.spawnBurst(muzzleX, muzzleY, '#e879f9', 8, 160);
+      this.spawnBurst(muzzleX, muzzleY, isEvolved ? '#f0abfc' : '#e879f9', isEvolved ? 12 : 8, 175);
       sound.playBlasterShot();
       this.addShake(3.2, 0.09);
       return;
     }
 
     // 3. SOLAR GRAVITY HAMMER: Massive glowing AoE shockwave + stun slam
+    //    Evolved (Supernova Quake Maul): +30% shockwave radius + secondary Solar Eruption ring
     if (weaponId === 'solar_hammer') {
       this.player.attackTimer = 0.56 * overchargeSpeedMult;
       const slamX = this.player.x + Math.cos(angle) * 28;
       const slamY = this.player.y + Math.sin(angle) * 28;
-      const shockRadius = 152;
+      const shockRadius = isEvolved ? Math.round(152 * 1.3) : 152;
 
       this.slashes.push({
         x: slamX,
@@ -1638,14 +1692,30 @@ export class ZoneInfinityEngine {
         life: 0.34,
         maxLife: 0.34,
         comboStep: 2,
-        color: '#f97316',
-        coreColor: '#fef08a',
+        color: isEvolved ? '#facc15' : '#f97316',
+        coreColor: isEvolved ? '#ffffff' : '#fef08a',
         isShockwave: true,
       });
 
+      if (isEvolved) {
+        this.shockwaveRings.push({
+          x: slamX,
+          y: slamY,
+          radius: 18,
+          maxRadius: Math.round(shockRadius * 1.25),
+          speed: 440,
+          thickness: 10,
+          color: '#fb923c',
+          coreColor: '#fef08a',
+          damage: 0,
+          hitPlayer: true,
+          fromBoss: false,
+        });
+      }
+
       sound.playHammerSlam();
-      this.spawnBurst(slamX, slamY, '#fb923c', 22, 240);
-      this.addShake(9, 0.19);
+      this.spawnBurst(slamX, slamY, isEvolved ? '#fde047' : '#fb923c', isEvolved ? 30 : 22, 260);
+      this.addShake(isEvolved ? 11 : 9, 0.21);
 
       let hitAny = false;
       let critAny = false;
@@ -1658,13 +1728,18 @@ export class ZoneInfinityEngine {
           const pushAng = Math.atan2(e.y - slamY, e.x - slamX);
           this.damageEnemy(e, dmg, pushAng, isCrit, 310);
           // Briefly stun nearby enemies (cancel telegraphs/lunges!)
-          const stunDur = e.isElite ? 0.55 : 1.05;
+          const stunDur = e.isElite ? 0.65 : isEvolved ? 1.25 : 1.05;
           e.stunTimer = Math.max(e.stunTimer, stunDur);
           if (e.state === 'telegraph') {
             e.state = 'chase';
           }
           hitAny = true;
           if (isCrit) critAny = true;
+        } else if (isEvolved && dist <= shockRadius * 1.28 + e.radius) {
+          // Secondary Solar Eruption outer ring damage
+          const pushAng = Math.atan2(e.y - slamY, e.x - slamX);
+          this.damageEnemy(e, Math.round(baseDmg * 0.78), pushAng, false, 180);
+          hitAny = true;
         }
       }
       if (hitAny) {
@@ -1675,14 +1750,15 @@ export class ZoneInfinityEngine {
     }
 
     // 3b. SOULREAPER SCYTHE (Necropolis Crypt): Wide spectral emerald arc + steals +5 HP every 3rd hit
+    //     Evolved (Eternal Lich Harvester): +8 HP every 2nd hit + kills spawn homing emerald wisp
     if (weaponId === 'soulreaper_scythe') {
       this.player.attackTimer = 0.34 * overchargeSpeedMult;
       this.player.x += Math.cos(angle) * 8;
       this.player.y += Math.sin(angle) * 8;
       this.clampEntityToArena(this.player);
 
-      const slashRadius = 116;
-      const slashArc = Math.PI * 1.2;
+      const slashRadius = isEvolved ? 132 : 116;
+      const slashArc = Math.PI * (isEvolved ? 1.32 : 1.2);
       this.slashes.push({
         x: this.player.x,
         y: this.player.y,
@@ -1692,10 +1768,13 @@ export class ZoneInfinityEngine {
         life: 0.22,
         maxLife: 0.22,
         comboStep: 2,
-        color: '#10b981',
-        coreColor: '#a7f3d0',
+        color: isEvolved ? '#34d399' : '#10b981',
+        coreColor: isEvolved ? '#ecfdf5' : '#a7f3d0',
       });
       sound.playSlash(2);
+
+      const healInterval = isEvolved ? 2 : 3;
+      const healAmount = isEvolved ? 8 : 5;
 
       let hitAny = false;
       let critAny = false;
@@ -1713,17 +1792,15 @@ export class ZoneInfinityEngine {
           hitAny = true;
           if (isCrit) critAny = true;
 
-          // Life-steal +5 HP on every 3rd enemy hit landed!
           this.player.scytheHitCount += 1;
-          if (this.player.scytheHitCount % 3 === 0) {
-            const heal = 5;
-            this.player.hp = Math.min(this.player.maxHp, this.player.hp + heal);
+          if (this.player.scytheHitCount % healInterval === 0) {
+            this.player.hp = Math.min(this.player.maxHp, this.player.hp + healAmount);
             this.spawnBurst(this.player.x, this.player.y, '#34d399', 8, 130);
             this.floatingTexts.push({
               x: this.player.x + (Math.random() - 0.5) * 14,
               y: this.player.y - 26,
               vy: -54,
-              text: `+${heal} HP`,
+              text: `+${healAmount} HP`,
               color: '#6ee7b7',
               life: 0.72,
               maxLife: 0.72,
@@ -1741,14 +1818,15 @@ export class ZoneInfinityEngine {
     }
 
     // 3c. NOVA STARBLADE (Astral Nexus): Golden melee arc + piercing golden crescent wave on EVERY swing
+    //     Evolved (Celestial Zenith Saber): Triple golden crescent waves piercing walls & towers
     if (weaponId === 'nova_starblade') {
       this.player.attackTimer = 0.29 * overchargeSpeedMult;
       this.player.x += Math.cos(angle) * 8;
       this.player.y += Math.sin(angle) * 8;
       this.clampEntityToArena(this.player);
 
-      const slashRadius = 112;
-      const slashArc = Math.PI * 1.05;
+      const slashRadius = isEvolved ? 128 : 112;
+      const slashArc = Math.PI * (isEvolved ? 1.15 : 1.05);
       this.slashes.push({
         x: this.player.x,
         y: this.player.y,
@@ -1758,35 +1836,39 @@ export class ZoneInfinityEngine {
         life: 0.18,
         maxLife: 0.18,
         comboStep: step,
-        color: '#facc15',
+        color: isEvolved ? '#fef08a' : '#facc15',
         coreColor: '#ffffff',
       });
 
-      // Spawn piercing golden crescent wave on every swing
-      this.projectiles.push({
-        x: this.player.x + Math.cos(angle) * 30,
-        y: this.player.y + Math.sin(angle) * 30,
-        vx: Math.cos(angle) * 580,
-        vy: Math.sin(angle) * 580,
-        radius: 26,
-        damage: Math.round(baseDmg * 1.15),
-        life: 0.68,
-        maxLife: 0.68,
-        fromPlayer: true,
-        color: '#facc15',
-        coreColor: '#ffffff',
-        pierce: 99,
-        hitIds: new Set(),
-        crescent: true,
-      });
+      const waveOffsets = isEvolved ? [-0.24, 0, 0.24] : [0];
+      for (const off of waveOffsets) {
+        const wAng = angle + off;
+        this.projectiles.push({
+          x: this.player.x + Math.cos(wAng) * 30,
+          y: this.player.y + Math.sin(wAng) * 30,
+          vx: Math.cos(wAng) * (isEvolved ? 640 : 580),
+          vy: Math.sin(wAng) * (isEvolved ? 640 : 580),
+          radius: isEvolved ? 28 : 26,
+          damage: Math.round(baseDmg * (off === 0 ? 1.15 : 0.85)),
+          life: 0.72,
+          maxLife: 0.72,
+          fromPlayer: true,
+          color: '#facc15',
+          coreColor: '#ffffff',
+          pierce: 99,
+          hitIds: new Set(),
+          crescent: true,
+          pierceTowers: isEvolved,
+        });
+      }
 
       sound.playSlash(2);
       this.spawnBurst(
         this.player.x + Math.cos(angle) * 24,
         this.player.y + Math.sin(angle) * 24,
         '#fde047',
-        8,
-        150
+        isEvolved ? 12 : 8,
+        165
       );
 
       let hitAny = false;
@@ -1815,9 +1897,10 @@ export class ZoneInfinityEngine {
     }
 
     // 3d. SINGULARITY RAIL-CANNON (Infinity Space): Piercing cosmic line beam + mini black-hole pull VFX
+    //     Evolved (Infinity World-Splitter): Wider prismatic beam + stronger pull + black-hole implosion on end
     if (weaponId === 'singularity_rail') {
       this.player.attackTimer = 0.5 * overchargeSpeedMult;
-      const beamLen = 780;
+      const beamLen = isEvolved ? 860 : 780;
       const x1 = this.player.x + Math.cos(angle) * 26;
       const y1 = this.player.y + Math.sin(angle) * 26;
       const x2 = x1 + Math.cos(angle) * beamLen;
@@ -1828,23 +1911,24 @@ export class ZoneInfinityEngine {
         y1,
         x2,
         y2,
-        life: 0.26,
-        maxLife: 0.26,
-        color: '#e879f9',
+        life: isEvolved ? 0.34 : 0.26,
+        maxLife: isEvolved ? 0.34 : 0.26,
+        color: isEvolved ? '#f0abfc' : '#e879f9',
         coreColor: '#ffffff',
+        wide: isEvolved,
       });
 
-      // Spawn a mini black-hole vortex along the beam (on first enemy hit or mid-beam)
       let vortexX = Math.max(80, Math.min(ARENA_W - 80, x1 + Math.cos(angle) * 280));
       let vortexY = Math.max(80, Math.min(ARENA_H - 80, y1 + Math.sin(angle) * 280));
       let firstDist = Infinity;
 
+      const beamHitPad = isEvolved ? 40 : 26;
       let hitAny = false;
       let critAny = false;
       for (let i = this.enemies.length - 1; i >= 0; i--) {
         const e = this.enemies[i];
         const distToRay = pointToSegmentDistance(e.x, e.y, x1, y1, x2, y2);
-        if (distToRay <= e.radius + 26) {
+        if (distToRay <= e.radius + beamHitPad) {
           const dOrigin = Math.hypot(e.x - x1, e.y - y1);
           if (dOrigin < firstDist) {
             firstDist = dOrigin;
@@ -1862,21 +1946,22 @@ export class ZoneInfinityEngine {
       this.vortexes.push({
         x: vortexX,
         y: vortexY,
-        radius: 138,
-        life: 0.56,
-        maxLife: 0.56,
-        color: '#a855f7',
+        radius: isEvolved ? 190 : 138,
+        life: isEvolved ? 0.68 : 0.56,
+        maxLife: isEvolved ? 0.68 : 0.56,
+        color: isEvolved ? '#67e8f9' : '#a855f7',
+        strong: isEvolved,
+        implosionDmg: isEvolved ? Math.round(baseDmg * 1.15) : undefined,
       });
 
-      // Crisp cosmic recoil kick
       this.player.x -= Math.cos(angle) * 10;
       this.player.y -= Math.sin(angle) * 10;
       this.clampEntityToArena(this.player);
 
-      this.spawnBurst(x1, y1, '#38bdf8', 12, 200);
-      this.spawnBurst(vortexX, vortexY, '#e879f9', 16, 175);
+      this.spawnBurst(x1, y1, '#38bdf8', isEvolved ? 16 : 12, 220);
+      this.spawnBurst(vortexX, vortexY, isEvolved ? '#f0abfc' : '#e879f9', isEvolved ? 22 : 16, 190);
       sound.playBossSolarBeam();
-      this.addShake(hitAny ? 8 : 5, 0.16);
+      this.addShake(hitAny ? (isEvolved ? 10 : 8) : 5, 0.18);
       if (hitAny) {
         sound.playHit(critAny);
         this.hitStopTimer = 0.032;
@@ -1885,15 +1970,17 @@ export class ZoneInfinityEngine {
     }
 
     // 4. CRYO PLASMA BLADE (Starter — Balanced)
+    //    Evolved (Absolute Cryo Greatsword): wider crescent slash + Frostbite freeze every 4th hit
     this.player.attackTimer = (step === 2 ? 0.34 : 0.23) * overchargeSpeedMult;
 
-    // Tiny forward lunge for punchy feel
     this.player.x += Math.cos(angle) * (step === 2 ? 10 : 5);
     this.player.y += Math.sin(angle) * (step === 2 ? 10 : 5);
     this.clampEntityToArena(this.player);
 
-    const slashRadius = step === 2 ? 112 : 94;
-    const slashArc = step === 2 ? Math.PI * 1.15 : Math.PI * 0.85;
+    const baseRad = step === 2 ? 112 : 94;
+    const baseArc = step === 2 ? Math.PI * 1.15 : Math.PI * 0.85;
+    const slashRadius = isEvolved ? Math.round(baseRad * 1.24) : baseRad;
+    const slashArc = isEvolved ? baseArc * 1.18 : baseArc;
     const comboMult = step === 2 ? 1.38 : step === 1 ? 1.12 : 1.0;
 
     this.slashes.push({
@@ -1905,32 +1992,30 @@ export class ZoneInfinityEngine {
       life: step === 2 ? 0.2 : 0.15,
       maxLife: step === 2 ? 0.2 : 0.15,
       comboStep: step,
-      color: skin.bladeEdge,
-      coreColor: skin.bladeCore,
+      color: evoDef ? evoDef.edgeColor : skin.bladeEdge,
+      coreColor: evoDef ? evoDef.coreColor : skin.bladeCore,
     });
 
-    // Combo finisher sends a crisp ice-plasma wave forward!
     if (step === 2) {
       this.projectiles.push({
         x: this.player.x + Math.cos(angle) * 32,
         y: this.player.y + Math.sin(angle) * 32,
         vx: Math.cos(angle) * 440,
         vy: Math.sin(angle) * 440,
-        radius: 18,
+        radius: isEvolved ? 23 : 18,
         damage: Math.round(baseDmg * 0.82),
-        life: 0.45,
-        maxLife: 0.45,
+        life: 0.48,
+        maxLife: 0.48,
         fromPlayer: true,
-        color: skin.bladeEdge,
-        coreColor: skin.bladeCore,
-        pierce: 3,
+        color: evoDef ? evoDef.edgeColor : skin.bladeEdge,
+        coreColor: evoDef ? evoDef.coreColor : skin.bladeCore,
+        pierce: isEvolved ? 5 : 3,
         hitIds: new Set(),
       });
     }
 
     sound.playSlash(step);
 
-    // Hit detection against enemies inside arc
     let hitAny = false;
     let critAny = false;
     for (let i = this.enemies.length - 1; i >= 0; i--) {
@@ -1948,10 +2033,26 @@ export class ZoneInfinityEngine {
         this.damageEnemy(e, dmg, angle, isCrit, step === 2 ? 260 : 175);
         hitAny = true;
         if (isCrit) critAny = true;
+        if (isEvolved) {
+          this.player.bladeHitCount += 1;
+          if (this.player.bladeHitCount % 4 === 0 && !e.isBoss && e.hp > 0) {
+            e.stunTimer = Math.max(e.stunTimer, e.isElite ? 0.5 : 0.95);
+            this.spawnBurst(e.x, e.y, '#67e8f9', 8, 120);
+            this.floatingTexts.push({
+              x: e.x,
+              y: e.y - e.radius - 16,
+              vy: -44,
+              text: 'FROST!',
+              color: '#a5f3fc',
+              life: 0.62,
+              maxLife: 0.62,
+              scale: 0.95,
+            });
+          }
+        }
       }
     }
 
-    // Deflect enemy projectiles caught in the plasma slash!
     for (let i = this.projectiles.length - 1; i >= 0; i--) {
       const p = this.projectiles[i];
       if (p.fromPlayer) continue;
@@ -1979,7 +2080,8 @@ export class ZoneInfinityEngine {
     dmg: number,
     hitAngle: number,
     isCrit: boolean,
-    knockback: number
+    knockback: number,
+    bypassTower = false
   ): void {
     // Shielded Brutes block frontal sword slashes unless recovering after a slam!
     if (e.weaponType === 'hammer_shield' && e.state !== 'recover') {
@@ -2017,8 +2119,8 @@ export class ZoneInfinityEngine {
       return;
     }
 
-    // Elevated Watchtower absorbs all attacks until destroyed!
-    if (!e.isBoss && e.role === 'sniper' && !e.towerCollapsed && e.towerHp > 0) {
+    // Elevated Watchtower absorbs all attacks until destroyed (unless pierced by evolved Celestial Zenith Saber)!
+    if (!e.isBoss && e.role === 'sniper' && !e.towerCollapsed && e.towerHp > 0 && !bypassTower) {
       e.towerHp = Math.max(0, e.towerHp - dmg);
       e.towerShake = 0.22;
       const sparkColor =
@@ -2069,6 +2171,7 @@ export class ZoneInfinityEngine {
         });
         this.addShake(8, 0.22);
         sound.playSlam();
+        this.callbacks.onMasteryXpGain?.(this.getSave().selectedWeapon, MASTERY_XP_TOWER_BREAK);
         this.floatingTexts.push({
           x: e.x,
           y: e.y - 42,
@@ -2089,6 +2192,12 @@ export class ZoneInfinityEngine {
 
     e.hp -= finalDmg;
     e.hitFlash = 0.12;
+    this.masteryDamageXpBuffer += finalDmg * 0.05;
+    if (this.masteryDamageXpBuffer >= 2) {
+      const award = Math.floor(this.masteryDamageXpBuffer);
+      this.masteryDamageXpBuffer -= award;
+      this.callbacks.onMasteryXpGain?.(this.getSave().selectedWeapon, award);
+    }
     const kbResist = e.isBoss ? 0.1 : e.isElite ? 0.25 : e.role === 'brute' ? 0.45 : 1;
     e.knockVx = Math.cos(hitAngle) * knockback * kbResist;
     e.knockVy = Math.sin(hitAngle) * knockback * kbResist;
@@ -2262,6 +2371,7 @@ export class ZoneInfinityEngine {
       this.enemiesDefeatedRun += 1;
       this.callbacks.onRecordProgress(this.zone, this.mode, 1);
       this.callbacks.onBossDefeated(this.mode);
+      this.callbacks.onMasteryXpGain?.(this.getSave().selectedWeapon, MASTERY_XP_BOSS_KILL);
 
       this.bossEventCounter += 1;
       this.bossDefeatState = {
@@ -2356,6 +2466,32 @@ export class ZoneInfinityEngine {
     sound.playEnemyDefeat();
     this.enemiesDefeatedRun += 1;
     this.callbacks.onRecordProgress(this.zone, this.mode, 1);
+    const activeSave = this.getSave();
+    this.callbacks.onMasteryXpGain?.(activeSave.selectedWeapon, MASTERY_XP_ENEMY_KILL);
+    if (
+      activeSave.selectedWeapon === 'soulreaper_scythe' &&
+      activeSave.weaponMastery?.soulreaper_scythe?.evolved &&
+      this.enemies.length > 0
+    ) {
+      // Eternal Lich Harvester: kills spawn a homing emerald wisp
+      const wispAng = Math.random() * Math.PI * 2;
+      this.projectiles.push({
+        x: e.x,
+        y: e.y,
+        vx: Math.cos(wispAng) * 260,
+        vy: Math.sin(wispAng) * 260,
+        radius: 10,
+        damage: Math.round((26 + activeSave.upgrades.bladeDmg * 8) * 1.15),
+        life: 2.2,
+        maxLife: 2.2,
+        fromPlayer: true,
+        color: '#34d399',
+        coreColor: '#ecfdf5',
+        pierce: 0,
+        hitIds: new Set(),
+        homing: true,
+      });
+    }
     if (e.isElite) {
       this.callbacks.onBossDefeated(this.mode);
     }
@@ -3021,6 +3157,19 @@ export class ZoneInfinityEngine {
         }
       }
 
+      // Void Burn DoT from evolved Abyssal Rift Cannon
+      if (e.voidBurnTimer && e.voidBurnTimer > 0) {
+        e.voidBurnTimer = Math.max(0, e.voidBurnTimer - dt);
+        e.voidBurnTick = (e.voidBurnTick ?? 0) - dt;
+        if (e.voidBurnTick <= 0) {
+          e.voidBurnTick = 0.5;
+          const bDmg = Math.max(2, Math.round(e.voidBurnDmg ?? 4));
+          this.spawnBurst(e.x, e.y - 4, '#d946ef', 3, 70);
+          this.damageEnemy(e, bDmg, 0, false, 0);
+          if (e.hp <= 0) continue;
+        }
+      }
+
       // Brief stun from Solar Gravity Hammer shockwave (bosses resist stun cleanly)
       if (e.stunTimer > 0) {
         e.stunTimer = Math.max(0, e.stunTimer - dt);
@@ -3525,6 +3674,25 @@ export class ZoneInfinityEngine {
         }
       }
 
+      if (p.homing && p.fromPlayer && this.enemies.length > 0) {
+        let target: Enemy | null = null;
+        let bestD = 560;
+        for (const en of this.enemies) {
+          const d = Math.hypot(en.x - p.x, en.y - p.y);
+          if (d < bestD) {
+            bestD = d;
+            target = en;
+          }
+        }
+        if (target) {
+          const wantAng = Math.atan2(target.y - p.y, target.x - p.x);
+          const curSpd = Math.hypot(p.vx, p.vy) || 340;
+          const targetSpd = Math.min(460, curSpd + 180 * dt);
+          p.vx += (Math.cos(wantAng) * targetSpd - p.vx) * Math.min(1, dt * 7);
+          p.vy += (Math.sin(wantAng) * targetSpd - p.vy) * Math.min(1, dt * 7);
+        }
+      }
+
       if (p.fromPlayer) {
         let removed = false;
         for (let j = this.enemies.length - 1; j >= 0; j--) {
@@ -3533,7 +3701,13 @@ export class ZoneInfinityEngine {
           if (Math.hypot(p.x - e.x, p.y - e.y) < e.radius + p.radius) {
             p.hitIds.add(e.id);
             const ang = Math.atan2(p.vy, p.vx);
-            this.damageEnemy(e, p.damage, ang, false, 140);
+            // Evolved Nova Starblade pierces walls & towers (deals damage directly through standing towers)
+            this.damageEnemy(e, p.damage, ang, false, 140, Boolean(p.pierceTowers));
+            if (p.voidBurnDmg && e.hp > 0) {
+              e.voidBurnTimer = 2.6;
+              e.voidBurnDmg = p.voidBurnDmg;
+              if (!e.voidBurnTick) e.voidBurnTick = 0.5;
+            }
             sound.playHit(false);
             if (p.pierce <= 0) {
               this.projectiles.splice(i, 1);
@@ -3679,19 +3853,49 @@ export class ZoneInfinityEngine {
     for (let i = this.vortexes.length - 1; i >= 0; i--) {
       const vx = this.vortexes[i];
       vx.life -= dt;
-      // Gently pull nearby non-boss enemies inward toward the mini black-hole
+      // Gently pull nearby non-boss enemies inward toward the mini black-hole (stronger when evolved!)
+      const pullStrength = vx.strong ? 340 : 190;
       for (const e of this.enemies) {
         if (e.isBoss) continue;
         const dx = vx.x - e.x;
         const dy = vx.y - e.y;
         const d = Math.hypot(dx, dy);
         if (d > 8 && d < vx.radius) {
-          const pull = (1 - d / vx.radius) * 190 * dt;
+          const pull = (1 - d / vx.radius) * pullStrength * dt;
           e.x += (dx / d) * pull;
           e.y += (dy / d) * pull;
         }
       }
-      if (vx.life <= 0) this.vortexes.splice(i, 1);
+      if (vx.life <= 0) {
+        // Infinity World-Splitter mini black-hole implosion on collapse
+        if (vx.implosionDmg && vx.implosionDmg > 0) {
+          this.shockwaveRings.push({
+            x: vx.x,
+            y: vx.y,
+            radius: 14,
+            maxRadius: vx.radius,
+            speed: 480,
+            thickness: 12,
+            color: '#f0abfc',
+            coreColor: '#67e8f9',
+            damage: 0,
+            hitPlayer: true,
+            fromBoss: false,
+          });
+          this.spawnBurst(vx.x, vx.y, '#67e8f9', 18, 240);
+          this.spawnBurst(vx.x, vx.y, '#e879f9', 16, 200);
+          this.addShake(7, 0.14);
+          sound.playSlam();
+          for (let j = this.enemies.length - 1; j >= 0; j--) {
+            const e = this.enemies[j];
+            if (Math.hypot(e.x - vx.x, e.y - vx.y) <= vx.radius + e.radius) {
+              const ang = Math.atan2(vx.y - e.y, vx.x - e.x);
+              this.damageEnemy(e, vx.implosionDmg, ang, false, -110);
+            }
+          }
+        }
+        this.vortexes.splice(i, 1);
+      }
     }
 
     for (let i = this.afterimages.length - 1; i >= 0; i--) {
@@ -4767,6 +4971,7 @@ export class ZoneInfinityEngine {
       comboStep: p.comboStep,
       bob,
       time: this.elapsedTime,
+      evolved: Boolean(save.weaponMastery?.[save.selectedWeapon]?.evolved),
     });
 
     if (p.hitFlash > 0) {
@@ -5751,11 +5956,12 @@ export class ZoneInfinityEngine {
     // Singularity Rail-Cannon hyper-velocity piercing beams
     for (const rb of this.railBeams) {
       const ratio = Math.max(0, rb.life / rb.maxLife);
+      const wScale = rb.wide ? 1.52 : 1;
       ctx.save();
       ctx.lineCap = 'round';
       ctx.globalAlpha = ratio * 0.55;
       ctx.strokeStyle = '#38bdf8';
-      ctx.lineWidth = 38 * ratio;
+      ctx.lineWidth = 38 * wScale * ratio;
       ctx.beginPath();
       ctx.moveTo(rb.x1, rb.y1);
       ctx.lineTo(rb.x2, rb.y2);
@@ -5763,7 +5969,7 @@ export class ZoneInfinityEngine {
 
       ctx.globalAlpha = ratio * 0.9;
       ctx.strokeStyle = rb.color;
-      ctx.lineWidth = 18 * ratio;
+      ctx.lineWidth = 18 * wScale * ratio;
       ctx.beginPath();
       ctx.moveTo(rb.x1, rb.y1);
       ctx.lineTo(rb.x2, rb.y2);
@@ -5771,7 +5977,7 @@ export class ZoneInfinityEngine {
 
       ctx.globalAlpha = ratio;
       ctx.strokeStyle = rb.coreColor;
-      ctx.lineWidth = 7 * ratio;
+      ctx.lineWidth = 7 * wScale * ratio;
       ctx.beginPath();
       ctx.moveTo(rb.x1, rb.y1);
       ctx.lineTo(rb.x2, rb.y2);

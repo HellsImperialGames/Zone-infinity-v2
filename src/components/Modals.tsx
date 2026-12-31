@@ -18,6 +18,14 @@ import {
   VolumeX,
   X,
 } from 'lucide-react';
+import {
+  canEvolveWeapon,
+  getMasteryBonusPercent,
+  getMasteryProgressRatio,
+  getXpToNextLevel,
+  MASTERY_MAX_LEVEL,
+  WEAPON_EVOLUTIONS,
+} from '../game/mastery';
 import { getSpriteBank } from '../game/sprites';
 import {
   getUpgradeCost,
@@ -143,11 +151,11 @@ export function ModeSelectModal({
         <button
           type="button"
           onClick={() => onSelectMode('normal')}
-          className="pixel-btn text-left p-3.5 sm:p-5 bg-sky-950/75 border-cyan-300 flex flex-col justify-between gap-3 sm:gap-4 min-h-[168px] sm:min-h-[210px] cursor-pointer group"
+          className="mode-select-card-normal pixel-btn text-left p-3.5 sm:p-5 bg-sky-950/75 border-cyan-300 flex flex-col justify-between gap-3 sm:gap-4 min-h-[168px] sm:min-h-[210px] cursor-pointer group"
         >
           <div>
             <div className="flex items-center justify-between gap-2">
-              <Shield className="w-8 h-8 text-cyan-300" />
+              <Shield className="mode-icon-shield w-8 h-8 text-cyan-300" />
               <span className="font-pixel text-[11px] text-cyan-200">1× CRYOGONS</span>
             </div>
             <h3 className="mt-3 font-pixel text-lg text-white">NORMAL MODE</h3>
@@ -168,11 +176,11 @@ export function ModeSelectModal({
         <button
           type="button"
           onClick={() => onSelectMode('nightmare')}
-          className="pixel-btn text-left p-3.5 sm:p-5 bg-rose-950/75 border-rose-400 flex flex-col justify-between gap-3 sm:gap-4 min-h-[168px] sm:min-h-[210px] cursor-pointer group"
+          className="mode-select-card-nightmare pixel-btn text-left p-3.5 sm:p-5 bg-rose-950/75 border-rose-400 flex flex-col justify-between gap-3 sm:gap-4 min-h-[168px] sm:min-h-[210px] cursor-pointer group"
         >
           <div>
             <div className="flex items-center justify-between gap-2">
-              <Flame className="w-8 h-8 text-rose-400" />
+              <Flame className="mode-icon-flame w-8 h-8 text-rose-400" />
               <span className="font-pixel text-[11px] text-rose-200">2× CRYOGONS</span>
             </div>
             <h3 className="mt-3 font-pixel text-lg text-rose-100">NIGHTMARE</h3>
@@ -195,11 +203,11 @@ export function ModeSelectModal({
         <button
           type="button"
           onClick={() => onSelectMode('extraction')}
-          className="pixel-btn text-left p-3.5 sm:p-5 bg-amber-950/80 border-amber-400 flex flex-col justify-between gap-3 sm:gap-4 min-h-[168px] sm:min-h-[210px] cursor-pointer group"
+          className="mode-select-card-extraction pixel-btn text-left p-3.5 sm:p-5 bg-amber-950/80 border-amber-400 flex flex-col justify-between gap-3 sm:gap-4 min-h-[168px] sm:min-h-[210px] cursor-pointer group"
         >
           <div>
             <div className="flex items-center justify-between gap-2">
-              <ArrowUpFromLine className="w-8 h-8 text-amber-300" />
+              <ArrowUpFromLine className="mode-icon-extract w-8 h-8 text-amber-300" />
               <span className="font-pixel text-[11px] text-amber-200">2.5× HIGH RISK</span>
             </div>
             <h3 className="mt-3 font-pixel text-lg text-amber-100">EXTRACTION</h3>
@@ -323,7 +331,15 @@ function SkinPreview({ skin }: { skin: SkinDefinition }) {
   );
 }
 
-function WeaponPreview({ weaponId }: { weaponId: WeaponId }) {
+function WeaponPreview({
+  weaponId,
+  evolved = false,
+  className = 'w-16 h-16 pixel-canvas shrink-0',
+}: {
+  weaponId: WeaponId;
+  evolved?: boolean;
+  className?: string;
+}) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
   useEffect(() => {
@@ -331,17 +347,10 @@ function WeaponPreview({ weaponId }: { weaponId: WeaponId }) {
     if (!canvas) return;
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
-    drawWeaponPreview(ctx, weaponId, canvas.width, canvas.height);
-  }, [weaponId]);
+    drawWeaponPreview(ctx, weaponId, canvas.width, canvas.height, evolved);
+  }, [weaponId, evolved]);
 
-  return (
-    <canvas
-      ref={canvasRef}
-      width={72}
-      height={72}
-      className="w-16 h-16 pixel-canvas shrink-0"
-    />
-  );
+  return <canvas ref={canvasRef} width={72} height={72} className={className} />;
 }
 
 // =============== SHOP MODAL ===============
@@ -352,19 +361,31 @@ export function ShopModal({
   onBuyUpgrade,
   onBuyOrEquipSkin,
   onBuyOrEquipWeapon,
+  onEvolveWeapon,
 }: {
   save: SaveData;
   onClose: () => void;
   onBuyUpgrade: (key: UpgradeKey) => void;
   onBuyOrEquipSkin: (skinId: SkinId) => void;
   onBuyOrEquipWeapon: (weaponId: WeaponId) => void;
+  onEvolveWeapon: (weaponId: WeaponId) => void;
 }) {
   const [tab, setTab] = useState<'upgrades' | 'skins' | 'weapons'>('upgrades');
   const [sparkleId, setSparkleId] = useState<string | null>(null);
+  const [forgingWeaponId, setForgingWeaponId] = useState<WeaponId | null>(null);
 
   const triggerSparkle = (id: string) => {
     setSparkleId(id);
     window.setTimeout(() => setSparkleId((prev) => (prev === id ? null : prev)), 480);
+  };
+
+  const triggerEvolveForge = (weaponId: WeaponId) => {
+    if (forgingWeaponId) return;
+    setForgingWeaponId(weaponId);
+    onEvolveWeapon(weaponId);
+    window.setTimeout(() => {
+      setForgingWeaponId((prev) => (prev === weaponId ? null : prev));
+    }, 1500);
   };
 
   return (
@@ -389,10 +410,11 @@ export function ShopModal({
         <button
           type="button"
           onClick={() => setTab('upgrades')}
+          style={{ animationDelay: '40ms' }}
           className={`pixel-btn min-h-[44px] px-4 py-2 text-sm font-semibold cursor-pointer ${
             tab === 'upgrades'
-              ? 'bg-cyan-400 border-white text-slate-950'
-              : 'bg-slate-900 border-slate-600 text-slate-200'
+              ? 'shop-tab-active bg-cyan-400 border-white text-slate-950'
+              : 'shop-tab-enter bg-slate-900 border-slate-600 text-slate-200'
           }`}
         >
           Upgrades
@@ -400,10 +422,11 @@ export function ShopModal({
         <button
           type="button"
           onClick={() => setTab('skins')}
+          style={{ animationDelay: '100ms' }}
           className={`pixel-btn min-h-[44px] px-4 py-2 text-sm font-semibold cursor-pointer ${
             tab === 'skins'
-              ? 'bg-fuchsia-400 border-white text-slate-950'
-              : 'bg-slate-900 border-slate-600 text-slate-200'
+              ? 'shop-tab-active bg-fuchsia-400 border-white text-slate-950'
+              : 'shop-tab-enter bg-slate-900 border-slate-600 text-slate-200'
           }`}
         >
           Armor Suits
@@ -411,10 +434,11 @@ export function ShopModal({
         <button
           type="button"
           onClick={() => setTab('weapons')}
+          style={{ animationDelay: '160ms' }}
           className={`pixel-btn min-h-[44px] px-4 py-2 text-sm font-semibold cursor-pointer ${
             tab === 'weapons'
-              ? 'bg-amber-400 border-white text-slate-950'
-              : 'bg-slate-900 border-slate-600 text-slate-200'
+              ? 'shop-tab-active bg-amber-400 border-white text-slate-950'
+              : 'shop-tab-enter bg-slate-900 border-slate-600 text-slate-200'
           }`}
         >
           Weapons
@@ -584,77 +608,218 @@ export function ShopModal({
               const unlocked = save.unlockedWeapons.includes(weapon.id);
               const selected = save.selectedWeapon === weapon.id;
               const canAfford = save.cryogons >= weapon.cost;
+              const mastery = save.weaponMastery?.[weapon.id] ?? {
+                masteryLevel: 1,
+                masteryXP: 0,
+                evolved: false,
+              };
+              const evoDef = WEAPON_EVOLUTIONS[weapon.id];
+              const evolved = mastery.evolved;
+              const readyToEvolve = unlocked && canEvolveWeapon(mastery);
+              const xpNeeded = getXpToNextLevel(weapon.id, mastery.masteryLevel);
+              const xpRatio = getMasteryProgressRatio(weapon.id, mastery);
+              const dmgBonusPct = getMasteryBonusPercent(mastery);
 
               return (
                 <div
                   key={weapon.id}
                   style={{ animationDelay: `${cardIdx * 50}ms` }}
-                  className={`shop-card-cascade relative p-4 border flex flex-col justify-between gap-3 ${
-                    selected
-                      ? 'bg-slate-800/90 border-amber-300'
-                      : 'bg-slate-900/85 border-slate-600/60'
+                  className={`shop-card-cascade relative p-3.5 sm:p-4 border flex flex-col justify-between gap-2.5 ${
+                    evolved
+                      ? 'evolved-card-aura bg-gradient-to-br from-slate-900/95 via-slate-900/90 to-amber-950/35 border-amber-300/85'
+                      : selected
+                        ? 'bg-slate-800/90 border-amber-300'
+                        : 'bg-slate-900/85 border-slate-600/60'
                   }`}
                 >
                   {sparkleId === weapon.id && <span aria-hidden="true" className="shop-sparkle-burst" />}
-                  <div className="flex items-center gap-3">
-                    <div className="bg-slate-950/90 border border-slate-700 p-1">
-                      <WeaponPreview weaponId={weapon.id} />
+                  <div className="flex items-start gap-3">
+                    <div
+                      className={`bg-slate-950/90 border p-1 shrink-0 ${
+                        evolved ? 'border-amber-300 shadow-[0_0_16px_rgba(250,204,21,0.35)]' : 'border-slate-700'
+                      }`}
+                    >
+                      <WeaponPreview weaponId={weapon.id} evolved={evolved} />
                     </div>
-                    <div className="min-w-0">
-                      <h3 className="font-semibold text-base text-white">
-                        {weapon.name}
-                      </h3>
-                      <div
-                        className="mt-0.5 text-[11px] font-pixel tracking-wide"
-                        style={{ color: weapon.accent }}
-                      >
-                        {weapon.tag}
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <h3 className={`font-semibold text-sm sm:text-base leading-tight ${evolved ? 'text-amber-200' : 'text-white'}`}>
+                          {evolved ? evoDef.evolvedName : weapon.name}
+                        </h3>
+                        {evolved && (
+                          <span className="px-1.5 py-0.5 bg-amber-400/20 border border-amber-300/75 font-pixel text-[9px] text-amber-200 whitespace-nowrap">
+                            EVOLVED ★
+                          </span>
+                        )}
                       </div>
-                      <p className="mt-1 text-xs text-slate-300 leading-snug">
-                        {weapon.description}
+                      <div
+                        className="mt-0.5 text-[10px] sm:text-[11px] font-pixel tracking-wide"
+                        style={{ color: evolved ? evoDef.auraColor : weapon.accent }}
+                      >
+                        {evolved ? evoDef.evolvedTag : weapon.tag}
+                      </div>
+                      <p className="mt-1 text-[11px] sm:text-xs text-slate-300 leading-snug">
+                        {evolved ? evoDef.evolvedSummary : weapon.description}
                       </p>
                     </div>
                   </div>
 
-                  <button
-                    type="button"
-                    disabled={!unlocked && !canAfford}
-                    onClick={() => {
-                      triggerSparkle(weapon.id);
-                      onBuyOrEquipWeapon(weapon.id);
-                    }}
-                    className={`pixel-btn w-full min-h-[44px] px-4 py-2 flex items-center justify-center gap-2 text-sm font-bold cursor-pointer ${
-                      selected
-                        ? 'bg-emerald-500 border-emerald-200 text-slate-950'
-                        : unlocked
-                          ? 'bg-sky-500 border-sky-200 text-slate-950'
-                          : canAfford
-                            ? 'bg-amber-400 border-white text-slate-950'
-                            : 'bg-slate-800 border-slate-600 text-slate-300'
-                    }`}
-                  >
-                    {selected ? (
-                      <>
-                        <Check className="w-4 h-4" />
-                        <span>Equipped</span>
-                      </>
-                    ) : unlocked ? (
-                      <span>Equip</span>
-                    ) : (
-                      <>
-                        <CryogonIcon className="w-4 h-4" />
-                        <span className="font-pixel text-xs tabular-nums">
-                          {weapon.cost.toLocaleString()}
+                  {/* Mastery Progress Bar (Unlocked) */}
+                  {unlocked ? (
+                    <div className="px-2.5 py-2 bg-slate-950/75 border border-slate-700/80 flex flex-col gap-1.5">
+                      <div className="flex items-center justify-between gap-2 text-[10px] sm:text-[11px]">
+                        <span className="font-pixel text-cyan-200 whitespace-nowrap">
+                          MASTERY LV. {mastery.masteryLevel} / {MASTERY_MAX_LEVEL}
                         </span>
-                      </>
-                    )}
-                  </button>
+                        <span className={`font-pixel tabular-nums whitespace-nowrap ${evolved ? 'text-amber-300' : 'text-emerald-300'}`}>
+                          +{dmgBonusPct}% DMG
+                        </span>
+                      </div>
+                      <div className="w-full h-2 bg-slate-800 border border-slate-600/70 overflow-hidden">
+                        <div
+                          className={`smooth-bar h-full ${
+                            evolved
+                              ? 'mastery-bar-fill bg-gradient-to-r from-amber-300 via-fuchsia-400 to-cyan-300'
+                              : readyToEvolve
+                                ? 'mastery-bar-fill bg-gradient-to-r from-amber-400 via-yellow-200 to-amber-400'
+                                : 'mastery-bar-fill bg-gradient-to-r from-cyan-400 via-sky-300 to-cyan-400'
+                          }`}
+                          style={{ width: `${Math.round(xpRatio * 100)}%` }}
+                        />
+                      </div>
+                      <div className="flex items-center justify-between gap-2 text-[10px] text-slate-400 tabular-nums">
+                        <span>
+                          {mastery.masteryLevel >= MASTERY_MAX_LEVEL
+                            ? evolved
+                              ? 'Max Evolution Active'
+                              : 'READY TO EVOLVE!'
+                            : `${mastery.masteryXP.toLocaleString()} / ${xpNeeded.toLocaleString()} XP`}
+                        </span>
+                        <span className="text-slate-300">
+                          {evolved ? '★ Mastered' : `Lv. ${MASTERY_MAX_LEVEL} Evo`}
+                        </span>
+                      </div>
+                    </div>
+                  ) : null}
+
+                  {/* Mastery Info Preview */}
+                  {!evolved && (
+                    <div className="px-2.5 py-1.5 bg-amber-950/25 border border-amber-400/25 text-[10px] sm:text-[11px] leading-snug text-amber-100/85">
+                      <span className="font-pixel text-[9px] text-amber-300 mr-1">
+                        LV.50 EVO →
+                      </span>
+                      <strong className="text-amber-200">{evoDef.evolvedName}:</strong>{' '}
+                      {evoDef.evolvedSummary}
+                    </div>
+                  )}
+
+                  {/* Actions: EQUIP + EVOLVE side-by-side when unlocked, or BUY when locked */}
+                  {unlocked ? (
+                    <div className="grid grid-cols-2 gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          triggerSparkle(weapon.id);
+                          onBuyOrEquipWeapon(weapon.id);
+                        }}
+                        className={`pixel-btn min-h-[44px] px-2.5 py-2 flex items-center justify-center gap-1.5 text-xs sm:text-sm font-bold cursor-pointer ${
+                          selected
+                            ? 'bg-emerald-500 border-emerald-200 text-slate-950'
+                            : 'bg-sky-500 border-sky-200 text-slate-950'
+                        }`}
+                      >
+                        {selected ? (
+                          <>
+                            <Check className="w-4 h-4 shrink-0" />
+                            <span>Equipped</span>
+                          </>
+                        ) : (
+                          <span>Equip</span>
+                        )}
+                      </button>
+
+                      <button
+                        type="button"
+                        disabled={!readyToEvolve}
+                        onClick={() => triggerEvolveForge(weapon.id)}
+                        className={`pixel-btn min-h-[44px] px-2 py-2 flex items-center justify-center gap-1.5 text-[10px] sm:text-xs font-pixel cursor-pointer ${
+                          evolved
+                            ? 'bg-amber-950/60 border-amber-300/60 text-amber-200'
+                            : readyToEvolve
+                              ? 'evolve-btn-ready'
+                              : 'bg-slate-800/90 border-slate-600/75 text-slate-400'
+                        }`}
+                      >
+                        <Sparkles className="w-3.5 h-3.5 shrink-0" />
+                        <span className="truncate">
+                          {evolved
+                            ? 'EVOLVED ★'
+                            : readyToEvolve
+                              ? 'EVOLVE'
+                              : 'Lv. 50 Req'}
+                        </span>
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={!canAfford}
+                      onClick={() => {
+                        triggerSparkle(weapon.id);
+                        onBuyOrEquipWeapon(weapon.id);
+                      }}
+                      className={`pixel-btn w-full min-h-[44px] px-4 py-2 flex items-center justify-center gap-2 text-sm font-bold cursor-pointer ${
+                        canAfford
+                          ? 'bg-amber-400 border-white text-slate-950'
+                          : 'bg-slate-800 border-slate-600 text-slate-300'
+                      }`}
+                    >
+                      <CryogonIcon className="w-4 h-4" />
+                      <span className="font-pixel text-xs tabular-nums">
+                        {weapon.cost.toLocaleString()}
+                      </span>
+                    </button>
+                  )}
                 </div>
               );
             })}
           </div>
         )}
       </div>
+
+      {/* Dramatic Weapon Forging Evolution Overlay */}
+      {forgingWeaponId && (
+        <div
+          aria-live="polite"
+          className="forge-overlay absolute inset-0 z-50 flex flex-col items-center justify-center gap-4 bg-slate-950/90 backdrop-blur-sm pointer-events-none px-4 text-center"
+        >
+          <div className="relative flex items-center justify-center">
+            <div className="forge-ring absolute w-40 h-40 rounded-full border-4 border-amber-300 shadow-[0_0_40px_rgba(250,204,21,0.9)]" />
+            <div
+              className="forge-ring absolute w-28 h-28 rounded-full border-4 border-cyan-300"
+              style={{ animationDelay: '120ms' }}
+            />
+            <div className="forge-weapon-reveal p-3 bg-slate-900/90 border-2 border-amber-300 shadow-[0_0_45px_rgba(250,204,21,0.7)]">
+              <WeaponPreview
+                weaponId={forgingWeaponId}
+                evolved
+                className="w-24 h-24 pixel-canvas"
+              />
+            </div>
+          </div>
+          <div>
+            <div className="font-pixel text-xs tracking-widest text-amber-300">
+              EVOLUTION FORGED ★
+            </div>
+            <div className="mt-1 font-pixel text-lg sm:text-xl text-white">
+              {WEAPON_EVOLUTIONS[forgingWeaponId].evolvedName}
+            </div>
+            <div className="mt-1 text-xs text-cyan-200 max-w-sm">
+              {WEAPON_EVOLUTIONS[forgingWeaponId].evolvedSummary}
+            </div>
+          </div>
+        </div>
+      )}
     </ModalBackdrop>
   );
 }

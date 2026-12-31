@@ -1,3 +1,4 @@
+import { WEAPON_EVOLUTIONS } from './mastery';
 import type { WeaponId } from './types';
 
 export interface HeldWeaponDrawOptions {
@@ -8,6 +9,7 @@ export interface HeldWeaponDrawOptions {
   comboStep: number;
   bob: number;
   time: number;
+  evolved?: boolean;
 }
 
 /**
@@ -19,7 +21,34 @@ export function drawHeldWeapon(
   ctx: CanvasRenderingContext2D,
   opts: HeldWeaponDrawOptions
 ): void {
-  const { weaponId, bladeEdge, bladeCore, attacking, comboStep, bob, time } = opts;
+  const { weaponId, bladeEdge, bladeCore, attacking, comboStep, bob, time, evolved } = opts;
+  const evoDef = evolved ? WEAPON_EVOLUTIONS[weaponId] : null;
+  const pulse = evolved ? 0.65 + Math.sin(time * 8.5) * 0.35 : 0;
+
+  // Apply evolved luminous halo behind weapon geometry
+  const beginEvoAura = (radius: number, cx = 16, cy = 0) => {
+    if (!evoDef) return;
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    const grad = ctx.createRadialGradient(cx, cy, 2, cx, cy, radius * (0.95 + pulse * 0.18));
+    grad.addColorStop(0, evoDef.auraColor);
+    grad.addColorStop(0.55, evoDef.auraGlow);
+    grad.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.globalAlpha = 0.42 + pulse * 0.25;
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.arc(cx, cy, radius * (0.95 + pulse * 0.18), 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+    // Subtle orbiting evolved spark pixel
+    const spAng = time * 5.2;
+    ctx.fillStyle = '#ffffff';
+    ctx.globalAlpha = 0.7 + pulse * 0.3;
+    ctx.fillRect(cx + Math.cos(spAng) * (radius * 0.55) - 1.5, cy + Math.sin(spAng) * (radius * 0.4) - 1.5, 3, 3);
+    ctx.fillStyle = evoDef.edgeColor;
+    ctx.fillRect(cx - Math.cos(spAng) * (radius * 0.52) - 1.5, cy - Math.sin(spAng) * (radius * 0.38) - 1.5, 3, 3);
+    ctx.globalAlpha = 1;
+  };
 
   if (weaponId === 'twin_daggers') {
     // Off-hand trailing frost dagger
@@ -46,12 +75,18 @@ export function drawHeldWeapon(
     ctx.save();
     ctx.translate(14, 5 + bob);
     ctx.rotate(mainAng);
+    beginEvoAura(20, 11, 0);
     ctx.fillStyle = '#0f172a';
     ctx.fillRect(-3, -2, 7, 5);
-    ctx.fillStyle = '#67e8f9';
-    ctx.fillRect(4, -3, 16, 6);
+    ctx.fillStyle = evolved ? '#a5f3fc' : '#67e8f9';
+    ctx.fillRect(4, -3, evolved ? 20 : 16, evolved ? 7 : 6);
     ctx.fillStyle = '#ffffff';
-    ctx.fillRect(6, -1, 12, 2);
+    ctx.fillRect(6, -1, evolved ? 16 : 12, 2);
+    if (evolved) {
+      ctx.fillStyle = '#e879f9';
+      ctx.fillRect(10, -4, 8, 1);
+      ctx.fillRect(10, 4, 8, 1);
+    }
     ctx.restore();
     return;
   }
@@ -62,23 +97,32 @@ export function drawHeldWeapon(
     ctx.save();
     ctx.translate(11 + recoil, 5 + bob);
     ctx.rotate(gunAng);
+    beginEvoAura(24, 15, 0);
     // Chunky obsidian shotgun body
     ctx.fillStyle = '#0f172a';
     ctx.fillRect(-4, -5, 22, 11);
-    ctx.fillStyle = '#3b1e63';
+    ctx.fillStyle = evolved ? '#581c87' : '#3b1e63';
     ctx.fillRect(-2, -4, 18, 8);
     // Energy cell chamber
-    ctx.fillStyle = '#c084fc';
+    ctx.fillStyle = evolved ? '#f0abfc' : '#c084fc';
     ctx.fillRect(4, -2, 8, 4);
     ctx.fillStyle = '#faf5ff';
     ctx.fillRect(6, -1, 4, 2);
     // Wide scatter muzzle triple barrel
     ctx.fillStyle = '#1e1b4b';
-    ctx.fillRect(16, -6, 8, 12);
+    ctx.fillRect(16, evolved ? -8 : -6, evolved ? 10 : 8, evolved ? 16 : 12);
     ctx.fillStyle = attacking ? '#fef08a' : '#e879f9';
-    ctx.fillRect(22, -5, 3, 2);
-    ctx.fillRect(22, -1, 4, 2);
-    ctx.fillRect(22, 3, 3, 2);
+    if (evolved) {
+      ctx.fillRect(24, -7, 3, 2);
+      ctx.fillRect(24, -4, 3, 2);
+      ctx.fillRect(24, -1, 4, 2);
+      ctx.fillRect(24, 2, 3, 2);
+      ctx.fillRect(24, 5, 3, 2);
+    } else {
+      ctx.fillRect(22, -5, 3, 2);
+      ctx.fillRect(22, -1, 4, 2);
+      ctx.fillRect(22, 3, 3, 2);
+    }
     ctx.restore();
     return;
   }
@@ -88,20 +132,21 @@ export function drawHeldWeapon(
     ctx.save();
     ctx.translate(10, 4 + bob);
     ctx.rotate(swingAng);
+    beginEvoAura(26, 24, 0);
     // Long reinforced shaft
     ctx.fillStyle = '#1c1917';
     ctx.fillRect(-8, -2, 32, 5);
-    ctx.fillStyle = '#78350f';
+    ctx.fillStyle = evolved ? '#d97706' : '#78350f';
     ctx.fillRect(-6, -1, 28, 3);
     // Heavy molten gravity hammer head
     ctx.fillStyle = '#0f172a';
-    ctx.fillRect(17, -11, 16, 23);
-    ctx.fillStyle = '#c2410c';
-    ctx.fillRect(19, -9, 12, 19);
-    ctx.fillStyle = '#f97316';
-    ctx.fillRect(21, -7, 8, 15);
-    ctx.fillStyle = '#fef08a';
-    ctx.fillRect(23, -3, 4, 7);
+    ctx.fillRect(17, evolved ? -14 : -11, evolved ? 18 : 16, evolved ? 29 : 23);
+    ctx.fillStyle = evolved ? '#ea580c' : '#c2410c';
+    ctx.fillRect(19, evolved ? -12 : -9, evolved ? 14 : 12, evolved ? 25 : 19);
+    ctx.fillStyle = evolved ? '#facc15' : '#f97316';
+    ctx.fillRect(21, evolved ? -9 : -7, evolved ? 10 : 8, evolved ? 19 : 15);
+    ctx.fillStyle = evolved ? '#ffffff' : '#fef08a';
+    ctx.fillRect(23, -4, evolved ? 6 : 4, evolved ? 9 : 7);
     ctx.restore();
     return;
   }
@@ -111,27 +156,28 @@ export function drawHeldWeapon(
     ctx.save();
     ctx.translate(10, 4 + bob);
     ctx.rotate(swingAng);
+    beginEvoAura(28, 19, -8);
     // Bone-dark reinforced scythe shaft
     ctx.fillStyle = '#090d0e';
     ctx.fillRect(-10, -2, 36, 5);
-    ctx.fillStyle = '#475569';
+    ctx.fillStyle = evolved ? '#10b981' : '#475569';
     ctx.fillRect(-8, -1, 32, 3);
-    ctx.fillStyle = '#cbd5e1';
+    ctx.fillStyle = evolved ? '#ecfdf5' : '#cbd5e1';
     ctx.fillRect(20, -2, 5, 5);
     // Wide curving spectral emerald reaper blade
     ctx.fillStyle = '#022c22';
-    ctx.fillRect(19, -14, 7, 16);
-    ctx.fillRect(14, -18, 9, 6);
-    ctx.fillRect(8, -16, 7, 5);
-    ctx.fillStyle = '#10b981';
-    ctx.fillRect(21, -13, 4, 14);
-    ctx.fillRect(15, -16, 8, 4);
-    ctx.fillRect(10, -14, 6, 3);
+    ctx.fillRect(19, evolved ? -17 : -14, evolved ? 9 : 7, evolved ? 20 : 16);
+    ctx.fillRect(14, evolved ? -21 : -18, 10, 6);
+    ctx.fillRect(8, evolved ? -19 : -16, 7, 5);
+    ctx.fillStyle = evolved ? '#34d399' : '#10b981';
+    ctx.fillRect(21, evolved ? -15 : -13, evolved ? 5 : 4, evolved ? 17 : 14);
+    ctx.fillRect(15, evolved ? -19 : -16, 8, 4);
+    ctx.fillRect(10, evolved ? -17 : -14, 6, 3);
     ctx.fillStyle = '#6ee7b7';
-    ctx.fillRect(22, -12, 2, 11);
-    ctx.fillRect(14, -15, 7, 2);
+    ctx.fillRect(22, -13, 2, 12);
+    ctx.fillRect(14, evolved ? -18 : -15, 7, 2);
     ctx.fillStyle = '#ecfdf5';
-    ctx.fillRect(12, -13, 3, 1);
+    ctx.fillRect(12, evolved ? -16 : -13, 3, 2);
     ctx.restore();
     return;
   }
@@ -143,22 +189,23 @@ export function drawHeldWeapon(
     ctx.save();
     ctx.translate(13, 4 + bob);
     ctx.rotate(bladeAng);
+    beginEvoAura(26, 20, 0);
     // Celestial golden crossguard & hilt
     ctx.fillStyle = '#0f172a';
     ctx.fillRect(-4, -2, 10, 5);
-    ctx.fillStyle = '#b45309';
-    ctx.fillRect(4, -7, 4, 15);
-    ctx.fillStyle = '#facc15';
-    ctx.fillRect(5, -6, 2, 13);
+    ctx.fillStyle = evolved ? '#fde047' : '#b45309';
+    ctx.fillRect(4, evolved ? -9 : -7, 4, evolved ? 19 : 15);
+    ctx.fillStyle = evolved ? '#ffffff' : '#facc15';
+    ctx.fillRect(5, evolved ? -8 : -6, 2, evolved ? 17 : 13);
     // Radiant golden-cyan starblade
-    ctx.fillStyle = '#38bdf8';
-    ctx.fillRect(8, -4, 24, 9);
+    ctx.fillStyle = evolved ? '#67e8f9' : '#38bdf8';
+    ctx.fillRect(8, evolved ? -5 : -4, evolved ? 30 : 24, evolved ? 11 : 9);
     ctx.fillStyle = '#facc15';
-    ctx.fillRect(9, -3, 21, 7);
+    ctx.fillRect(9, evolved ? -4 : -3, evolved ? 27 : 21, evolved ? 9 : 7);
     ctx.fillStyle = '#fef9c3';
-    ctx.fillRect(11, -1, 18, 3);
+    ctx.fillRect(11, -2, evolved ? 24 : 18, evolved ? 4 : 3);
     ctx.fillStyle = '#ffffff';
-    ctx.fillRect(27, -1, 5, 3);
+    ctx.fillRect(evolved ? 32 : 27, -1, 6, 3);
     ctx.restore();
     return;
   }
@@ -169,44 +216,52 @@ export function drawHeldWeapon(
     ctx.save();
     ctx.translate(10 + recoil, 4 + bob);
     ctx.rotate(gunAng);
+    beginEvoAura(28, 16, 0);
     // Heavy cosmic rail-cannon housing
     ctx.fillStyle = '#050412';
-    ctx.fillRect(-6, -6, 30, 13);
-    ctx.fillStyle = '#1e1b4b';
-    ctx.fillRect(-4, -5, 26, 11);
+    ctx.fillRect(-6, -6, evolved ? 34 : 30, evolved ? 14 : 13);
+    ctx.fillStyle = evolved ? '#312e81' : '#1e1b4b';
+    ctx.fillRect(-4, -5, evolved ? 30 : 26, evolved ? 12 : 11);
     // Split twin accelerator rails
-    ctx.fillStyle = '#312e81';
-    ctx.fillRect(18, -6, 12, 4);
-    ctx.fillRect(18, 3, 12, 4);
-    ctx.fillStyle = '#38bdf8';
-    ctx.fillRect(18, -4, 11, 2);
-    ctx.fillRect(18, 3, 11, 2);
+    ctx.fillStyle = evolved ? '#7e22ce' : '#312e81';
+    ctx.fillRect(18, -7, evolved ? 15 : 12, 4);
+    ctx.fillRect(18, 3, evolved ? 15 : 12, 4);
+    ctx.fillStyle = evolved ? '#67e8f9' : '#38bdf8';
+    ctx.fillRect(18, -5, evolved ? 14 : 11, 2);
+    ctx.fillRect(18, 3, evolved ? 14 : 11, 2);
     // Swirling singularity core chamber
     ctx.fillStyle = '#0f031f';
     ctx.fillRect(5, -3, 9, 7);
-    ctx.fillStyle = '#e879f9';
+    ctx.fillStyle = evolved ? '#f0abfc' : '#e879f9';
     ctx.fillRect(6, -2, 7, 5);
     ctx.fillStyle = '#090214';
     ctx.fillRect(8, -1, 3, 3);
-    ctx.fillStyle = attacking ? '#ffffff' : '#67e8f9';
-    ctx.fillRect(28, -2, 4, 5);
+    ctx.fillStyle = attacking || evolved ? '#ffffff' : '#67e8f9';
+    ctx.fillRect(evolved ? 31 : 28, -2, 5, 5);
     ctx.restore();
     return;
   }
 
-  // Default: Cryo Plasma Blade
+  // Default: Cryo Plasma Blade (Evolves into Absolute Cryo Greatsword)
   const bladeAng = attacking
     ? -0.95 + (comboStep % 2 === 0 ? 1.9 : -0.5)
     : 0.35 + Math.sin(time * 3) * 0.08;
   ctx.save();
   ctx.translate(14, 4 + bob);
   ctx.rotate(bladeAng);
+  beginEvoAura(26, 20, 0);
   ctx.fillStyle = '#0f172a';
-  ctx.fillRect(-3, -2, 10, 6);
-  ctx.fillStyle = bladeEdge;
-  ctx.fillRect(6, -3, 24, 6);
-  ctx.fillStyle = bladeCore;
-  ctx.fillRect(8, -1, 19, 2);
+  ctx.fillRect(-3, evolved ? -4 : -2, 10, evolved ? 10 : 6);
+  if (evolved) {
+    ctx.fillStyle = '#0284c7';
+    ctx.fillRect(4, -7, 4, 15);
+    ctx.fillStyle = '#a5f3fc';
+    ctx.fillRect(5, -6, 2, 13);
+  }
+  ctx.fillStyle = evolved ? '#67e8f9' : bladeEdge;
+  ctx.fillRect(6, evolved ? -5 : -3, evolved ? 32 : 24, evolved ? 10 : 6);
+  ctx.fillStyle = evolved ? '#ffffff' : bladeCore;
+  ctx.fillRect(8, evolved ? -2 : -1, evolved ? 27 : 19, evolved ? 4 : 2);
   ctx.restore();
 }
 
@@ -217,10 +272,29 @@ export function drawWeaponPreview(
   ctx: CanvasRenderingContext2D,
   weaponId: WeaponId,
   width: number,
-  height: number
+  height: number,
+  evolved = false
 ): void {
   ctx.imageSmoothingEnabled = false;
   ctx.clearRect(0, 0, width, height);
+
+  if (evolved) {
+    const evo = WEAPON_EVOLUTIONS[weaponId];
+    const grad = ctx.createRadialGradient(width / 2, height / 2, 4, width / 2, height / 2, width * 0.48);
+    grad.addColorStop(0, evo.auraColor);
+    grad.addColorStop(0.55, evo.auraGlow);
+    grad.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.save();
+    ctx.globalAlpha = 0.72;
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, width, height);
+    ctx.strokeStyle = evo.edgeColor;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(width / 2, height / 2, width * 0.39, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+  }
 
   ctx.save();
   ctx.translate(width / 2, height / 2);
