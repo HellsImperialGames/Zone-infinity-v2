@@ -14,7 +14,7 @@ interface AuthModalProps {
   lastCloudSyncLabel: string | null;
   cloudSyncError?: string | null;
   onClose: () => void;
-  onAuthChange: (user: User | null) => void;
+  onAuthChange: (user: User | null, isNewSignup?: boolean) => void;
   onManualSync: () => void;
 }
 
@@ -78,7 +78,7 @@ export function AuthModal({
           return;
         }
         if (data.user && data.session) {
-          onAuthChange(data.user);
+          onAuthChange(data.user, true);
           setStatusMessage(`Welcome, ${displayUsername}! Cloud save enabled.`);
           setIdentifier('');
           setPassword('');
@@ -100,7 +100,7 @@ export function AuthModal({
           setError(signInError.message);
           return;
         }
-        onAuthChange(data.user);
+        onAuthChange(data.user, false);
         setScanKey((k) => k + 1);
         setStatusMessage(`Signed in as ${getDisplayUsernameFromUser(data.user)}.`);
         setIdentifier('');
@@ -122,14 +122,14 @@ export function AuthModal({
     setStatusMessage(null);
     const client = getSupabaseClient();
     if (!client) {
-      onAuthChange(null);
+      onAuthChange(null, false);
       return;
     }
     setSubmitting(true);
     try {
       await client.auth.signOut();
-      onAuthChange(null);
-      setStatusMessage('Signed out. Local Solo Play remains saved on this device.');
+      onAuthChange(null, false);
+      setStatusMessage('Signed out. Account data cleared and guest mode restored.');
     } catch (err) {
       const exactMessage =
         err instanceof Error && err.message

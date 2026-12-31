@@ -10,7 +10,8 @@ import {
 } from './quests';
 import type { AchievementId, SaveData, SkinId, UpgradeKey, WeaponId } from './types';
 
-export const SAVE_STORAGE_KEY = 'zone_infinity_save_v1';
+export const GUEST_SAVE_STORAGE_KEY = 'zone_infinity_guest_save';
+export const SAVE_STORAGE_KEY = GUEST_SAVE_STORAGE_KEY;
 
 export interface UpgradeDefinition {
   key: UpgradeKey;
@@ -566,9 +567,18 @@ export function sanitizeSaveData(parsed: Partial<SaveData> | null | undefined): 
   };
 }
 
-export function loadSaveData(): SaveData {
+export function hasGuestSaveData(): boolean {
   try {
-    const raw = window.localStorage.getItem(SAVE_STORAGE_KEY);
+    const raw = window.localStorage.getItem(GUEST_SAVE_STORAGE_KEY);
+    return Boolean(raw && raw.trim().length > 0 && raw.trim() !== '{}');
+  } catch {
+    return false;
+  }
+}
+
+export function loadGuestSaveData(): SaveData {
+  try {
+    const raw = window.localStorage.getItem(GUEST_SAVE_STORAGE_KEY);
     if (!raw) return createDefaultSave();
     const parsed = JSON.parse(raw) as Partial<SaveData>;
     return sanitizeSaveData(parsed);
@@ -577,12 +587,28 @@ export function loadSaveData(): SaveData {
   }
 }
 
-export function saveSaveData(data: SaveData): void {
+export function saveGuestSaveData(data: SaveData): void {
   try {
-    window.localStorage.setItem(SAVE_STORAGE_KEY, JSON.stringify(data));
+    window.localStorage.setItem(GUEST_SAVE_STORAGE_KEY, JSON.stringify(data));
   } catch {
     // Ignore storage quota / private mode failures silently
   }
+}
+
+export function clearGuestSaveData(): void {
+  try {
+    window.localStorage.removeItem(GUEST_SAVE_STORAGE_KEY);
+  } catch {
+    // Ignore storage failures silently
+  }
+}
+
+export function loadSaveData(): SaveData {
+  return loadGuestSaveData();
+}
+
+export function saveSaveData(data: SaveData): void {
+  saveGuestSaveData(data);
 }
 
 function clampInt(val: unknown, min: number, max: number): number {
@@ -590,7 +616,8 @@ function clampInt(val: unknown, min: number, max: number): number {
   return Math.min(max, Math.max(min, Math.floor(val)));
 }
 
-export const FRIENDS_STORAGE_KEY = 'zone_infinity_friends_v1';
+export const GUEST_FRIENDS_STORAGE_KEY = 'zone_infinity_guest_friends';
+export const FRIENDS_STORAGE_KEY = GUEST_FRIENDS_STORAGE_KEY;
 
 export interface FriendEntry {
   username: string;
@@ -622,9 +649,9 @@ export function sanitizeFriendsList(raw: unknown): FriendEntry[] {
   return out;
 }
 
-export function loadFriendsList(): FriendEntry[] {
+export function loadGuestFriendsList(): FriendEntry[] {
   try {
-    const raw = window.localStorage.getItem(FRIENDS_STORAGE_KEY);
+    const raw = window.localStorage.getItem(GUEST_FRIENDS_STORAGE_KEY);
     if (!raw) return [];
     return sanitizeFriendsList(JSON.parse(raw));
   } catch {
@@ -632,12 +659,28 @@ export function loadFriendsList(): FriendEntry[] {
   }
 }
 
-export function saveFriendsList(list: FriendEntry[]): void {
+export function saveGuestFriendsList(list: FriendEntry[]): void {
   try {
-    window.localStorage.setItem(FRIENDS_STORAGE_KEY, JSON.stringify(sanitizeFriendsList(list)));
+    window.localStorage.setItem(GUEST_FRIENDS_STORAGE_KEY, JSON.stringify(sanitizeFriendsList(list)));
   } catch {
     // ignore quota errors
   }
+}
+
+export function clearGuestFriendsList(): void {
+  try {
+    window.localStorage.removeItem(GUEST_FRIENDS_STORAGE_KEY);
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function loadFriendsList(): FriendEntry[] {
+  return loadGuestFriendsList();
+}
+
+export function saveFriendsList(list: FriendEntry[]): void {
+  saveGuestFriendsList(list);
 }
 
 export function mergeFriendsLists(local: FriendEntry[], cloud: FriendEntry[]): FriendEntry[] {
@@ -767,3 +810,53 @@ export function mergeSaveData(localRaw: SaveData, cloudRaw: SaveData): SaveData 
     settings: local.settings,
   });
 }
+
+export interface ResolvedLoginState {
+  save: SaveData;
+  friends: FriendEntry[];
+  shouldUploadToCloud: boolean;
+  shouldClearGuestStorage: boolean;
+}
+
+/**
+ * Strict account isolation resolver for Log In & Sign Up:
+ * - Existing account with cloud save_data: load ONLY that account's exact cloud
+ *   data (zero merging from any leftover account or guest state).
+ * - Brand-new account (isNewSignup === true) with no cloud save yet: migrate
+ *   separate guest storage ONCE, upload it, and clear guest storage immediately.
+ * - Existing account with empty cloud row (!isNewSignup): start from clean defaults
+ *   so nothing from another account or guest session ever duplicates into it.
+ */
+export function resolveAccountLoginState(params: {
+  cloudSave: SaveData | null;
+  cloudFriends: FriendEntry[];
+  isNewSignup: boolean;
+  guestSave: SaveData | null;
+  guestFriends: FriendEntry[];
+}): ResolvedLoginState {
+  if (params.cloudSave) {
+    return {
+      save: sanitizeSaveData(params.cloudSave),
+      friends: sanitizeFriendsList(params.cloudFriends),
+      shouldUploadToCloud: false,
+      shouldClearGuestStorage: false,
+    };
+  }
+
+  if (params.isNewSignup) {
+    return {
+      save: params.guestSave ? sanitizeSaveData(params.guestSave) : createDefaultSave(),
+      friends: sanitizeFriendsList(params.guestFriends),
+      shouldUploadToCloud: true,
+      shouldClearGuestStorage: Boolean(params.guestSave || params.guestFriends.length > 0),
+    };
+  }
+
+  return {
+    save: createDefaultSave(),
+    friends: [],
+    shouldUploadToCloud: true,
+    shouldClearGuestStorage: false,
+  };
+}
+

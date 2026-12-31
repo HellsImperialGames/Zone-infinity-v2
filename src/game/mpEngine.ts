@@ -174,6 +174,8 @@ export class MpArenaEngine {
   private elapsedTime = 0;
   private hudEmitTimer = 0;
   private stateEmitTimer = 0;
+  private lastStateSignature = '';
+  private timeSinceLastStateEmit = 0;
   private matchClock = 0; // seconds since startAt
   private matchEnded = false;
 
@@ -930,9 +932,17 @@ export class MpArenaEngine {
       this.local.animTime += dt * 0.5;
     }
 
-    // Smooth remote rival interpolation
-    this.rival.x += (this.rival.targetX - this.rival.x) * Math.min(1, dt * 14);
-    this.rival.y += (this.rival.targetY - this.rival.y) * Math.min(1, dt * 14);
+    // Frame-rate-independent smooth remote rival interpolation (snap on big spawns/teleports)
+    const rdx = this.rival.targetX - this.rival.x;
+    const rdy = this.rival.targetY - this.rival.y;
+    if (Math.hypot(rdx, rdy) > 240) {
+      this.rival.x = this.rival.targetX;
+      this.rival.y = this.rival.targetY;
+    } else {
+      const lerpFactor = 1 - Math.exp(-15 * dt);
+      this.rival.x += rdx * lerpFactor;
+      this.rival.y += rdy * lerpFactor;
+    }
     if (this.rival.moving || this.rival.dashing) this.rival.animTime += dt;
     if (this.rival.hitFlash > 0) this.rival.hitFlash = Math.max(0, this.rival.hitFlash - dt);
     if (this.rival.dashing) {
@@ -953,11 +963,17 @@ export class MpArenaEngine {
 
     this.updateEffects(dt);
 
-    // Emit network state ~18Hz
+    // Throttled network state broadcast (~16.6Hz while moving/changing, 260ms idle heartbeat)
     this.stateEmitTimer -= dt;
+    this.timeSinceLastStateEmit += dt;
     if (this.stateEmitTimer <= 0) {
-      this.stateEmitTimer = 0.055;
-      this.emitStateNow();
+      this.stateEmitTimer = 0.06;
+      const sig = `${Math.round(this.local.x)}|${Math.round(this.local.y)}|${this.local.facing}|${this.local.dashTimer > 0 ? 1 : 0}|${Math.round(this.local.hp)}|${Math.round(this.local.shieldHp)}|${this.local.alive ? 1 : 0}|${this.local.dashBurstTimer > 0 ? 1 : 0}`;
+      if (sig !== this.lastStateSignature || this.timeSinceLastStateEmit >= 0.26) {
+        this.lastStateSignature = sig;
+        this.timeSinceLastStateEmit = 0;
+        this.emitStateNow();
+      }
     }
 
     // Emit HUD ~20Hz

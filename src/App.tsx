@@ -69,18 +69,21 @@ import {
   type RewardToast,
 } from './game/quests';
 import {
+  clearGuestFriendsList,
+  clearGuestSaveData,
   createDefaultSave,
   getUpgradeCost,
-  loadFriendsList,
-  loadSaveData,
-  mergeFriendsLists,
-  mergeSaveData,
+  hasGuestSaveData,
+  loadGuestFriendsList,
+  loadGuestSaveData,
   PROMO_CODES,
-  saveFriendsList,
-  saveSaveData,
+  resolveAccountLoginState,
+  saveGuestFriendsList,
+  saveGuestSaveData,
   SKIN_DEFINITIONS,
   UPGRADE_DEFINITIONS,
   WEAPON_DEFINITIONS,
+  type FriendEntry,
 } from './game/storage';
 import type {
   AchievementId,
@@ -152,8 +155,10 @@ export default function App() {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const engineRef = useRef<ZoneInfinityEngine | null>(null);
 
-  const [save, setSave] = useState<SaveData>(() => loadSaveData());
+  const [save, setSave] = useState<SaveData>(() => loadGuestSaveData());
   const saveRef = useRef<SaveData>(save);
+  const [friends, setFriends] = useState<FriendEntry[]>(() => loadGuestFriendsList());
+  const friendsRef = useRef<FriendEntry[]>(friends);
   const [hud, setHud] = useState<HudSnapshot>({
     ...INITIAL_HUD,
     cryogonsTotal: save.cryogons,
@@ -272,7 +277,10 @@ export default function App() {
           : updated;
 
       saveRef.current = next;
-      saveSaveData(next);
+      // NEVER write a logged-in account's progress into guest storage!
+      if (!authUserRef.current) {
+        saveGuestSaveData(next);
+      }
       setSave(next);
       if (pendingToasts.length > 0) {
         enqueueToasts(pendingToasts);
@@ -331,6 +339,7 @@ export default function App() {
   const [lastCloudSyncLabel, setLastCloudSyncLabel] = useState<string | null>(null);
   const [cloudSyncError, setCloudSyncError] = useState<string | null>(null);
   const loadedUserIdRef = useRef<string | null>(null);
+  const pendingSignupUserIdRef = useRef<string | null>(null);
   const prevScreenRef = useRef<HudSnapshot['screen']>('TITLE_MENU');
 
   // =============== MULTIPLAYER STATE ===============
@@ -377,6 +386,7 @@ export default function App() {
   const mpElimsRef = useRef<Record<string, RoomEliminatedPayload>>({});
   const mpResultAwardedRef = useRef<string | null>(null);
   const mpRushLastEmitRef = useRef(0);
+  const mpRushLastSigRef = useRef('');
   const mpLocalEliminatedInRushRef = useRef(false);
   const mpArenaHudRef = useRef<MpArenaHudSnapshot | null>(null);
 
@@ -426,7 +436,7 @@ export default function App() {
         activeUser.id,
         displayName,
         saveRef.current,
-        loadFriendsList()
+        friendsRef.current
       );
       if (result.ok) {
         const timeStr = new Date().toLocaleTimeString([], {
@@ -493,11 +503,11 @@ export default function App() {
     [commitSave, enqueueToasts, pushCloudSave]
   );
 
-  const syncFromCloudOnLogin = useCallback(async (activeUser: User) => {
+  const syncFromCloudOnLogin = useCallback(async (activeUser: User, isNewSignup = false) => {
     if (typeof navigator !== 'undefined' && !navigator.onLine) {
       setIsOnline(false);
       setLastCloudSyncLabel(null);
-      setCloudSyncError('Offline — keeping local progress on this device.');
+      setCloudSyncError('Offline — cannot fetch account save right now.');
       return;
     }
     setCloudSyncing(true);
@@ -508,20 +518,49 @@ export default function App() {
       if (!res.ok) {
         if (res.offline) setIsOnline(false);
         setLastCloudSyncLabel(null);
-        setCloudSyncError(res.error || 'Could not load cloud save. Local progress kept safe.');
+        setCloudSyncError(res.error || 'Could not load cloud save for this account.');
         return;
       }
 
-      const localFriends = loadFriendsList();
-      if (!res.save) {
-        // No cloud row or empty save_data: immediately upload current local progress & friends
+      const treatAsNewSignup =
+        isNewSignup || pendingSignupUserIdRef.current === activeUser.id;
+      const guestSave = treatAsNewSignup && hasGuestSaveData() ? loadGuestSaveData() : null;
+      const guestFriends = treatAsNewSignup ? loadGuestFriendsList() : [];
+
+      const resolved = resolveAccountLoginState({
+        cloudSave: res.save,
+        cloudFriends: res.friends,
+        isNewSignup: treatAsNewSignup,
+        guestSave,
+        guestFriends,
+      });
+
+      // Strict isolation: apply ONLY this account's exact state in memory (never write to guest storage)
+      saveRef.current = resolved.save;
+      setSave(resolved.save);
+      friendsRef.current = resolved.friends;
+      setFriends(resolved.friends);
+      setHud((prev) => ({
+        ...prev,
+        cryogonsTotal: resolved.save.cryogons,
+        highestZone: resolved.save.highestZone,
+        highestZoneNightmare: resolved.save.highestZoneNightmare,
+        highestZoneExtraction: resolved.save.highestZoneExtraction,
+      }));
+
+      if (resolved.shouldUploadToCloud) {
         const seeded = await upsertCloudSave(
           activeUser.id,
           displayName,
-          saveRef.current,
-          localFriends
+          resolved.save,
+          resolved.friends
         );
         if (seeded.ok) {
+          if (resolved.shouldClearGuestStorage) {
+            clearGuestSaveData();
+            clearGuestFriendsList();
+          }
+          pendingSignupUserIdRef.current = null;
           const timeStr = new Date().toLocaleTimeString([], {
             hour: '2-digit',
             minute: '2-digit',
@@ -531,45 +570,16 @@ export default function App() {
         } else {
           if (seeded.offline) setIsOnline(false);
           setLastCloudSyncLabel(null);
-          setCloudSyncError(seeded.error || 'Failed to upload local progress to cloud.');
+          setCloudSyncError(seeded.error || 'Failed to initialize cloud save.');
         }
-        return;
-      }
-
-      // Both cloud and local exist: smart-merge (never wipe progress!)
-      const merged = mergeSaveData(saveRef.current, res.save);
-      const mergedFriends = mergeFriendsLists(localFriends, res.friends);
-
-      saveRef.current = merged;
-      saveSaveData(merged);
-      setSave(merged);
-      saveFriendsList(mergedFriends);
-      setHud((prev) => ({
-        ...prev,
-        cryogonsTotal: merged.cryogons,
-        highestZone: merged.highestZone,
-        highestZoneNightmare: merged.highestZoneNightmare,
-        highestZoneExtraction: merged.highestZoneExtraction,
-      }));
-
-      // Push merged save back to Supabase so cloud and local stay identical
-      const pushed = await upsertCloudSave(
-        activeUser.id,
-        displayName,
-        merged,
-        mergedFriends
-      );
-      if (pushed.ok) {
+      } else {
+        pendingSignupUserIdRef.current = null;
         const timeStr = new Date().toLocaleTimeString([], {
           hour: '2-digit',
           minute: '2-digit',
         });
         setCloudSyncError(null);
-        setLastCloudSyncLabel(`Synced at ${timeStr}`);
-      } else {
-        if (pushed.offline) setIsOnline(false);
-        setLastCloudSyncLabel(null);
-        setCloudSyncError(pushed.error || 'Merged locally, but failed to update cloud save.');
+        setLastCloudSyncLabel(`Loaded at ${timeStr}`);
       }
     } finally {
       setCloudSyncing(false);
@@ -628,6 +638,7 @@ export default function App() {
         .then(({ data }) => {
           if (!active) return;
           const sessionUser = data.session?.user ?? null;
+          authUserRef.current = sessionUser;
           setAuthUser(sessionUser);
           if (sessionUser && loadedUserIdRef.current !== sessionUser.id) {
             loadedUserIdRef.current = sessionUser.id;
@@ -641,14 +652,56 @@ export default function App() {
       const { data: listener } = client.auth.onAuthStateChange((_event, session) => {
         if (!active) return;
         const sessionUser = session?.user ?? null;
-        setAuthUser(sessionUser);
-        if (sessionUser && loadedUserIdRef.current !== sessionUser.id) {
-          loadedUserIdRef.current = sessionUser.id;
-          void syncFromCloudOnLogin(sessionUser);
-        } else if (!sessionUser) {
+        if (sessionUser) {
+          authUserRef.current = sessionUser;
+          setAuthUser(sessionUser);
+          if (loadedUserIdRef.current !== sessionUser.id) {
+            loadedUserIdRef.current = sessionUser.id;
+            const isNew = pendingSignupUserIdRef.current === sessionUser.id;
+            void syncFromCloudOnLogin(sessionUser, isNew);
+          }
+        } else if (loadedUserIdRef.current !== null || authUserRef.current !== null) {
+          // Wipe active account state immediately on sign-out and restore separate guest storage
+          mpArenaEngineRef.current?.destroy();
+          mpArenaEngineRef.current = null;
+          duoRiftEngineRef.current?.destroy();
+          duoRiftEngineRef.current = null;
+          mpSessionRef.current?.close();
+          mpSessionRef.current = null;
           loadedUserIdRef.current = null;
+          pendingSignupUserIdRef.current = null;
+          authUserRef.current = null;
+          setAuthUser(null);
           setLastCloudSyncLabel(null);
           setCloudSyncError(null);
+          if (toastTimerRef.current !== null) {
+            window.clearTimeout(toastTimerRef.current);
+            toastTimerRef.current = null;
+          }
+          toastQueueRef.current = [];
+          setActiveToast(null);
+          setExtractToast(null);
+          const guestSave = loadGuestSaveData();
+          const guestFriends = loadGuestFriendsList();
+          saveRef.current = guestSave;
+          setSave(guestSave);
+          friendsRef.current = guestFriends;
+          setFriends(guestFriends);
+          setHud({
+            ...INITIAL_HUD,
+            cryogonsTotal: guestSave.cryogons,
+            highestZone: guestSave.highestZone,
+            highestZoneNightmare: guestSave.highestZoneNightmare,
+            highestZoneExtraction: guestSave.highestZoneExtraction,
+          });
+          setMpPhase('idle');
+          setMpPlayers([]);
+          setMpRoomCode('');
+          setMpArenaHud(null);
+          setDuoRiftHud(null);
+          setMpRivalRush(null);
+          setMpResult(null);
+          engineRef.current?.returnToTitle();
         }
       });
       unsubscribe = () => listener.subscription.unsubscribe();
@@ -1212,8 +1265,15 @@ export default function App() {
       tryResolveMatch();
     }
 
-    if (now - mpRushLastEmitRef.current > 110 || isOut) {
+    const rushSig = `${hud.zone}|${Math.round(hud.hp)}|${hud.maxHp}|${isOut ? 0 : 1}|${hud.enemiesDefeatedRun}`;
+    const shouldEmit =
+      isOut ||
+      (rushSig !== mpRushLastSigRef.current && now - mpRushLastEmitRef.current >= 65) ||
+      now - mpRushLastEmitRef.current >= 260;
+
+    if (shouldEmit) {
       mpRushLastEmitRef.current = now;
+      mpRushLastSigRef.current = rushSig;
       session.sendPlayerState({
         userId: user.id,
         username: getDisplayUsernameFromUser(user) || 'Ranger',
@@ -1671,8 +1731,16 @@ export default function App() {
     setActiveToast(null);
     const fresh = createDefaultSave();
     saveRef.current = fresh;
-    saveSaveData(fresh);
+    if (!authUserRef.current) {
+      clearGuestSaveData();
+      clearGuestFriendsList();
+      friendsRef.current = [];
+      setFriends([]);
+    }
     setSave(fresh);
+    if (authUserRef.current) {
+      void pushCloudSave();
+    }
     setHud((prev) => ({
       ...prev,
       cryogonsTotal: 0,
@@ -2285,15 +2353,46 @@ export default function App() {
             sound.playButton();
             setActiveModal(null);
           }}
-          onAuthChange={(nextUser) => {
-            setAuthUser(nextUser);
-            if (nextUser && loadedUserIdRef.current !== nextUser.id) {
-              loadedUserIdRef.current = nextUser.id;
-              void syncFromCloudOnLogin(nextUser);
-            } else if (!nextUser) {
+          onAuthChange={(nextUser, isNewSignup = false) => {
+            if (nextUser) {
+              if (isNewSignup) {
+                pendingSignupUserIdRef.current = nextUser.id;
+              }
+              authUserRef.current = nextUser;
+              setAuthUser(nextUser);
+              if (loadedUserIdRef.current !== nextUser.id) {
+                loadedUserIdRef.current = nextUser.id;
+                void syncFromCloudOnLogin(nextUser, isNewSignup);
+              }
+            } else {
+              handleLeaveMultiplayer();
               loadedUserIdRef.current = null;
+              pendingSignupUserIdRef.current = null;
+              authUserRef.current = null;
+              setAuthUser(null);
               setLastCloudSyncLabel(null);
               setCloudSyncError(null);
+              if (toastTimerRef.current !== null) {
+                window.clearTimeout(toastTimerRef.current);
+                toastTimerRef.current = null;
+              }
+              toastQueueRef.current = [];
+              setActiveToast(null);
+              setExtractToast(null);
+              const guestSave = loadGuestSaveData();
+              const guestFriends = loadGuestFriendsList();
+              saveRef.current = guestSave;
+              setSave(guestSave);
+              friendsRef.current = guestFriends;
+              setFriends(guestFriends);
+              setHud({
+                ...INITIAL_HUD,
+                cryogonsTotal: guestSave.cryogons,
+                highestZone: guestSave.highestZone,
+                highestZoneNightmare: guestSave.highestZoneNightmare,
+                highestZoneExtraction: guestSave.highestZoneExtraction,
+              });
+              engineRef.current?.returnToTitle();
             }
           }}
           onManualSync={() => {
@@ -2308,8 +2407,18 @@ export default function App() {
           currentUsername={getDisplayUsernameFromUser(authUser)}
           isOnline={isOnline}
           roomCode={mpPhase === 'lobby' && mpRoomCode ? mpRoomCode : undefined}
+          friends={friends}
+          onUpdateFriends={(next) => {
+            friendsRef.current = next;
+            setFriends(next);
+            if (!authUserRef.current) {
+              saveGuestFriendsList(next);
+            }
+          }}
           onFriendsChange={() => {
-            void pushCloudSave();
+            if (authUserRef.current) {
+              void pushCloudSave();
+            }
           }}
           onClose={() => {
             sound.playButton();

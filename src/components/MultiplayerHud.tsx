@@ -3,6 +3,7 @@ import { getDuoDifficultyDef } from '../game/duoRift';
 import { getDuelPerkDef } from '../game/multiplayer';
 import type { DuoRiftHudSnapshot, MpArenaHudSnapshot } from '../game/types';
 import { AnimatedNumber } from './AnimatedNumber';
+import { CollapsibleHudDrawer } from './CollapsibleHudDrawer';
 import { CryogonIcon } from './CryogonIcon';
 
 // Live rival Zone & HP tracker shown at top during Zone Rush
@@ -163,24 +164,38 @@ export function DuoRiftHudOverlay({
             )}
           </div>
 
-          {/* Center: Zone / Wave / Difficulty */}
-          <div className="pixel-panel px-2 sm:px-3.5 py-1 sm:py-1.5 flex flex-col items-center min-w-[92px] sm:min-w-[205px]">
-            <div className="flex items-center gap-1 sm:gap-2 font-pixel text-[9px] sm:text-xs text-white whitespace-nowrap">
-              <span>Z{hud.zone}</span>
-              <span className="text-[7px] sm:text-[9px] px-1 sm:px-1.5 py-0.5 border" style={{ borderColor: diffDef.accentHex, color: diffDef.accentHex }}>
-                {diffDef.title.toUpperCase()}
-              </span>
+          {/* Center: Collapsible Zone / Wave / Enemies / Difficulty / 0.75x */}
+          <CollapsibleHudDrawer
+            className="min-w-[92px] sm:min-w-[215px]"
+            accentClass="border-emerald-400/65 text-emerald-200"
+            ariaLabel="Duo Rift zone and wave tracker"
+          >
+            <div className="pixel-panel px-2 sm:px-3.5 py-1 sm:py-1.5 flex flex-col items-center w-full">
+              <div className="flex items-center gap-1 sm:gap-2 font-pixel text-[9px] sm:text-xs text-white whitespace-nowrap">
+                <span>Z{hud.zone}</span>
+                <span className="text-[7px] sm:text-[9px] px-1 sm:px-1.5 py-0.5 border" style={{ borderColor: diffDef.accentHex, color: diffDef.accentHex }}>
+                  {diffDef.title.toUpperCase()}
+                </span>
+              </div>
+              <div className="text-[9px] sm:text-[10px] font-semibold text-sky-200/85 truncate max-w-[140px] sm:max-w-none">
+                {hud.biomeName} · W{hud.wave}/{hud.totalWaves}
+              </div>
+              <div className="mt-0.5 sm:mt-1 w-full flex items-center gap-1.5">
+                <div className="flex-1 h-1.5 bg-slate-950 border border-slate-700 overflow-hidden">
+                  <div
+                    className="smooth-bar h-full bg-gradient-to-r from-emerald-400 to-cyan-300"
+                    style={{ width: `${wavePct}%` }}
+                  />
+                </div>
+                <span className="font-pixel text-[7px] sm:text-[8px] text-slate-200 tabular-nums whitespace-nowrap">
+                  {hud.enemiesRemaining} LEFT
+                </span>
+              </div>
+              <div className="mt-0.5 font-pixel text-[7px] sm:text-[8px] text-emerald-300/95 tracking-wide whitespace-nowrap">
+                CO-OP · 0.75x SHARDS
+              </div>
             </div>
-            <div className="text-[9px] sm:text-[10px] font-semibold text-sky-200/85 truncate max-w-[110px] sm:max-w-none">
-              {hud.biomeName} · W{hud.wave}/{hud.totalWaves}
-            </div>
-            <div className="mt-0.5 sm:mt-1 w-full h-1.5 bg-slate-950 border border-slate-700 overflow-hidden">
-              <div
-                className="smooth-bar h-full bg-gradient-to-r from-emerald-400 to-cyan-300"
-                style={{ width: `${wavePct}%` }}
-              />
-            </div>
-          </div>
+          </CollapsibleHudDrawer>
 
           {/* Right: Shared Cryogons (0.75x rate) + Leave */}
           <div className="flex items-start gap-1 sm:gap-2 pointer-events-auto shrink-0">

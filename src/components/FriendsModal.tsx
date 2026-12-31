@@ -1,8 +1,8 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Check, Send, UserPlus, Users, X, Trash2 } from 'lucide-react';
 import {
-  loadFriendsList,
-  saveFriendsList,
+  loadGuestFriendsList,
+  saveGuestFriendsList,
   type FriendEntry,
 } from '../game/storage';
 
@@ -10,23 +10,33 @@ export function FriendsModal({
   currentUsername,
   isOnline,
   roomCode,
+  friends: controlledFriends,
+  onUpdateFriends,
   onClose,
   onFriendsChange,
 }: {
   currentUsername: string;
   isOnline: boolean;
   roomCode?: string;
+  friends?: FriendEntry[];
+  onUpdateFriends?: (next: FriendEntry[]) => void;
   onClose: () => void;
   onFriendsChange?: () => void;
 }) {
-  const [friends, setFriends] = useState<FriendEntry[]>(() => loadFriendsList());
+  const [localFriends, setLocalFriends] = useState<FriendEntry[]>(() => loadGuestFriendsList());
+  const friends = controlledFriends ?? localFriends;
+  const commitFriends = (next: FriendEntry[]) => {
+    if (onUpdateFriends) {
+      onUpdateFriends(next);
+    } else {
+      saveGuestFriendsList(next);
+      setLocalFriends(next);
+    }
+    onFriendsChange?.();
+  };
   const [input, setInput] = useState('');
   const [pulsingName, setPulsingName] = useState<string | null>(null);
   const [copiedInvite, setCopiedInvite] = useState<string | null>(null);
-
-  useEffect(() => {
-    saveFriendsList(friends);
-  }, [friends]);
 
   const handleAdd = (e: React.FormEvent) => {
     e.preventDefault();
@@ -37,10 +47,8 @@ export function FriendsModal({
       return;
     }
     const next = [{ username: cleaned, addedAt: Date.now() }, ...friends].slice(0, 24);
-    saveFriendsList(next);
-    setFriends(next);
+    commitFriends(next);
     setInput('');
-    onFriendsChange?.();
   };
 
   const handleInvite = (name: string) => {
@@ -193,9 +201,7 @@ export function FriendsModal({
                       type="button"
                       onClick={() => {
                         const next = friends.filter((f) => f.username !== friend.username);
-                        saveFriendsList(next);
-                        setFriends(next);
-                        onFriendsChange?.();
+                        commitFriends(next);
                       }}
                       aria-label={`Remove ${friend.username}`}
                       className="pixel-btn min-w-[36px] min-h-[38px] flex items-center justify-center bg-slate-800 border-slate-600 text-slate-300 hover:text-rose-300 cursor-pointer"

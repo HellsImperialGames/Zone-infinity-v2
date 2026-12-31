@@ -427,6 +427,8 @@ export class DuoRiftEngine {
 
   // Sync timers
   private stateSendTimer = 0;
+  private lastStateSignature = '';
+  private timeSinceLastStateSend = 0;
   private worldSendTimer = 0;
   private hudEmitTimer = 0;
 
@@ -794,6 +796,10 @@ export class DuoRiftEngine {
         }
         prev.x = s.x;
         prev.y = s.y;
+        if (Math.hypot(s.x - prev.renderX, s.y - prev.renderY) > 220) {
+          prev.renderX = s.x;
+          prev.renderY = s.y;
+        }
         prev.hp = s.hp;
         prev.maxHp = s.maxHp;
         prev.state = s.state;
@@ -1494,42 +1500,48 @@ export class DuoRiftEngine {
     this.updateCamera(dt);
     this.updateFx(dt);
 
-    // Sync local player state (~18Hz)
+    // Throttled local player state (~16.6Hz moving/changing, 260ms idle heartbeat)
     this.stateSendTimer -= dt;
+    this.timeSinceLastStateSend += dt;
     if (this.stateSendTimer <= 0) {
-      this.stateSendTimer = 0.055;
-      this.session.sendPlayerState({
-        userId: this.local.userId,
-        username: this.local.username,
-        skinId: this.local.skinId,
-        weaponId: this.local.weaponId,
-        weaponEvolved: this.local.weaponEvolved,
-        matchId: this.config.matchId,
-        x: Math.round(this.local.x * 10) / 10,
-        y: Math.round(this.local.y * 10) / 10,
-        vx: Math.round(this.local.vx),
-        vy: Math.round(this.local.vy),
-        facing: this.local.facing,
-        aimAngle: Math.round(this.local.aimAngle * 100) / 100,
-        moving: this.local.moving,
-        dashing: this.local.dashing,
-        attacking: this.local.attackTimer > 0,
-        comboStep: this.local.comboStep,
-        hp: Math.round(this.local.hp),
-        maxHp: Math.round(this.local.maxHp),
-        shieldHp: 0,
-        maxShieldHp: 0,
-        alive: this.local.alive,
-        zone: this.zone,
-        enemiesDefeated: this.local.enemiesDefeated,
-        survivalTime: this.runTime,
-        perk: null,
-        reviveProgress: Math.round(this.local.reviveProgress * 100) / 100,
-        ts: Date.now(),
-      });
+      this.stateSendTimer = 0.06;
+      const sig = `${Math.round(this.local.x)}|${Math.round(this.local.y)}|${this.local.facing}|${this.local.moving ? 1 : 0}|${this.local.dashing ? 1 : 0}|${this.local.attackTimer > 0 ? 1 : 0}|${Math.round(this.local.hp)}|${this.local.alive ? 1 : 0}|${Math.round(this.local.reviveProgress * 20)}`;
+      if (sig !== this.lastStateSignature || this.timeSinceLastStateSend >= 0.26) {
+        this.lastStateSignature = sig;
+        this.timeSinceLastStateSend = 0;
+        this.session.sendPlayerState({
+          userId: this.local.userId,
+          username: this.local.username,
+          skinId: this.local.skinId,
+          weaponId: this.local.weaponId,
+          weaponEvolved: this.local.weaponEvolved,
+          matchId: this.config.matchId,
+          x: Math.round(this.local.x * 10) / 10,
+          y: Math.round(this.local.y * 10) / 10,
+          vx: Math.round(this.local.vx),
+          vy: Math.round(this.local.vy),
+          facing: this.local.facing,
+          aimAngle: Math.round(this.local.aimAngle * 100) / 100,
+          moving: this.local.moving,
+          dashing: this.local.dashing,
+          attacking: this.local.attackTimer > 0,
+          comboStep: this.local.comboStep,
+          hp: Math.round(this.local.hp),
+          maxHp: Math.round(this.local.maxHp),
+          shieldHp: 0,
+          maxShieldHp: 0,
+          alive: this.local.alive,
+          zone: this.zone,
+          enemiesDefeated: this.local.enemiesDefeated,
+          survivalTime: this.runTime,
+          perk: null,
+          reviveProgress: Math.round(this.local.reviveProgress * 100) / 100,
+          ts: Date.now(),
+        });
+      }
     }
 
-    // Host broadcasts world state (~15Hz)
+    // Host broadcasts compact world snapshots at 15Hz
     if (this.config.isHost) {
       this.worldSendTimer -= dt;
       if (this.worldSendTimer <= 0) {
@@ -2274,6 +2286,23 @@ export class DuoRiftEngine {
       e.squashY += (1 - e.squashY) * sqS;
     }
 
+    // Smooth 60fps projectile extrapolation between 15Hz host snapshots
+    for (let i = this.projectiles.length - 1; i >= 0; i--) {
+      const proj = this.projectiles[i];
+      proj.x += proj.vx * dt;
+      proj.y += proj.vy * dt;
+      proj.life -= dt;
+      if (
+        proj.life <= 0 ||
+        proj.x < -40 ||
+        proj.x > ARENA_W + 40 ||
+        proj.y < -40 ||
+        proj.y > ARENA_H + 40
+      ) {
+        this.projectiles.splice(i, 1);
+      }
+    }
+
     // Check enemy projectile collision against local guest player (client-side responsive dodging)
     if (this.local.alive && this.local.invulnTimer <= 0 && !this.local.dashing) {
       const diffDef = getDuoDifficultyDef(this.config.difficulty);
@@ -3002,6 +3031,8 @@ export class DuoRiftEngine {
         if (attackerId === this.local.userId) {
           this.config.onMasteryXpGain?.(this.local.weaponId, MASTERY_XP_TOWER_BREAK);
         }
+        this.broadcastWorldSync();
+        this.worldSendTimer = 0.066;
       }
       return;
     }
@@ -3053,6 +3084,8 @@ export class DuoRiftEngine {
       this.bossCutsceneId++;
       sound.playBossTransformStart();
       this.addShake(9, 0.35);
+      this.broadcastWorldSync();
+      this.worldSendTimer = 0.066;
       return;
     }
 
@@ -3121,6 +3154,8 @@ export class DuoRiftEngine {
         this.rawShardsEarned += enemy.drop;
         sound.playBossDefeatShatter();
         this.addShake(14, 0.45);
+        this.broadcastWorldSync();
+        this.worldSendTimer = 0.066;
       }
     }
   }

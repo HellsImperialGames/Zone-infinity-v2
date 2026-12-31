@@ -2,10 +2,87 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   createDefaultSave,
+  GUEST_FRIENDS_STORAGE_KEY,
+  GUEST_SAVE_STORAGE_KEY,
   isSaveDataEmpty,
   mergeFriendsLists,
   mergeSaveData,
+  resolveAccountLoginState,
 } from './storage';
+
+test('guest storage keys use dedicated isolated names', () => {
+  assert.equal(GUEST_SAVE_STORAGE_KEY, 'zone_infinity_guest_save');
+  assert.equal(GUEST_FRIENDS_STORAGE_KEY, 'zone_infinity_guest_friends');
+});
+
+test('resolveAccountLoginState loads ONLY cloud data for existing account (no leakage from guest/other account)', () => {
+  const accountASave = createDefaultSave();
+  accountASave.cryogons = 999999;
+  accountASave.unlockedWeapons = ['plasma_blade', 'singularity_rail'];
+  accountASave.unlockedSkins = ['cryo', 'starforged_seraph'];
+  accountASave.upgrades.bladeDmg = 12;
+
+  const accountBSave = createDefaultSave();
+  accountBSave.cryogons = 500;
+  accountBSave.unlockedWeapons = ['plasma_blade'];
+  accountBSave.unlockedSkins = ['cryo'];
+  accountBSave.upgrades.bladeDmg = 1;
+
+  const resolved = resolveAccountLoginState({
+    cloudSave: accountBSave,
+    cloudFriends: [{ username: 'FriendB', addedAt: 10 }],
+    isNewSignup: false,
+    guestSave: accountASave,
+    guestFriends: [{ username: 'FriendA', addedAt: 5 }],
+  });
+
+  assert.equal(resolved.save.cryogons, 500);
+  assert.deepEqual(resolved.save.unlockedWeapons, ['plasma_blade']);
+  assert.deepEqual(resolved.save.unlockedSkins, ['cryo']);
+  assert.equal(resolved.save.upgrades.bladeDmg, 1);
+  assert.deepEqual(resolved.friends, [{ username: 'FriendB', addedAt: 10 }]);
+  assert.equal(resolved.shouldUploadToCloud, false);
+  assert.equal(resolved.shouldClearGuestStorage, false);
+});
+
+test('resolveAccountLoginState migrates guest storage ONCE on new signup and flags clear', () => {
+  const guestSave = createDefaultSave();
+  guestSave.cryogons = 1200;
+  guestSave.unlockedWeapons = ['plasma_blade', 'twin_daggers'];
+
+  const resolved = resolveAccountLoginState({
+    cloudSave: null,
+    cloudFriends: [],
+    isNewSignup: true,
+    guestSave,
+    guestFriends: [{ username: 'Buddy', addedAt: 123 }],
+  });
+
+  assert.equal(resolved.save.cryogons, 1200);
+  assert.deepEqual(resolved.save.unlockedWeapons, ['plasma_blade', 'twin_daggers']);
+  assert.deepEqual(resolved.friends, [{ username: 'Buddy', addedAt: 123 }]);
+  assert.equal(resolved.shouldUploadToCloud, true);
+  assert.equal(resolved.shouldClearGuestStorage, true);
+});
+
+test('resolveAccountLoginState initializes clean defaults when existing account has empty cloud row', () => {
+  const leftoverGuest = createDefaultSave();
+  leftoverGuest.cryogons = 50000;
+
+  const resolved = resolveAccountLoginState({
+    cloudSave: null,
+    cloudFriends: [],
+    isNewSignup: false,
+    guestSave: leftoverGuest,
+    guestFriends: [{ username: 'StaleFriend', addedAt: 1 }],
+  });
+
+  assert.equal(resolved.save.cryogons, 0);
+  assert.deepEqual(resolved.save.unlockedWeapons, ['plasma_blade']);
+  assert.deepEqual(resolved.friends, []);
+  assert.equal(resolved.shouldUploadToCloud, true);
+  assert.equal(resolved.shouldClearGuestStorage, false);
+});
 
 test('isSaveDataEmpty identifies null, undefined, and empty objects', () => {
   assert.equal(isSaveDataEmpty(null), true);

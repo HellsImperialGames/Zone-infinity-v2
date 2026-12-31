@@ -1,6 +1,7 @@
 import { ArrowUpFromLine, Heart, Home, Pause } from 'lucide-react';
 import type { HudSnapshot } from '../game/types';
 import { AnimatedNumber } from './AnimatedNumber';
+import { CollapsibleHudDrawer } from './CollapsibleHudDrawer';
 import { CryogonIcon } from './CryogonIcon';
 
 interface HudProps {
@@ -83,79 +84,93 @@ export function Hud({ hud, onPause, onHome, onExtractHoldChange }: HudProps) {
           )}
         </div>
 
-        {/* Center: Zone Tracker + Biome + Mode Badges */}
+        {/* Center: Collapsible Zone Tracker + Biome + Mode Badges */}
         <div className="flex flex-col items-center gap-1 max-w-[340px] flex-1 min-w-0">
-          <div
-            className={`${
-              isNightmare ? 'pixel-panel-crimson' : 'pixel-panel'
-            } px-2 sm:px-4 py-1 sm:py-1.5 flex flex-col items-center w-full max-w-[270px]`}
+          <CollapsibleHudDrawer
+            className="w-full max-w-[270px]"
+            accentClass={
+              isNightmare
+                ? 'border-rose-400/70 text-rose-200'
+                : isExtraction
+                  ? 'border-amber-400/70 text-amber-200'
+                  : hud.isInfinite
+                    ? 'border-fuchsia-400/70 text-fuchsia-200'
+                    : 'border-cyan-400/60 text-cyan-200'
+            }
+            ariaLabel="Zone and wave tracker"
           >
-            <div className="flex items-center gap-1 sm:gap-2 whitespace-nowrap max-w-full overflow-hidden">
-              <span className="font-pixel text-[10px] sm:text-base text-white tabular-nums">
-                Z{hud.zone}
-              </span>
-              <span className="text-slate-500 hidden sm:inline" aria-hidden="true">
-                ·
-              </span>
-              <span
-                className={`text-[10px] sm:text-sm font-semibold truncate ${
-                  isNightmare
-                    ? 'text-rose-200'
-                    : isExtraction
-                      ? 'text-amber-200'
-                      : 'text-sky-200'
-                }`}
-              >
-                {hud.biomeName}
-              </span>
-            </div>
-
-            <div className="mt-1 flex items-center gap-2 w-full">
-              <span className="font-pixel text-[9px] sm:text-[10px] text-amber-200 tabular-nums whitespace-nowrap">
-                W{hud.wave}/{hud.totalWaves}
-              </span>
-              <div className="h-2 flex-1 bg-slate-950 border border-slate-700/80 overflow-hidden">
-                <div
-                  className={`h-full transition-all duration-150 ${
+            <div
+              className={`${
+                isNightmare ? 'pixel-panel-crimson' : 'pixel-panel'
+              } px-2 sm:px-4 py-1 sm:py-1.5 flex flex-col items-center w-full`}
+            >
+              <div className="flex items-center gap-1 sm:gap-2 whitespace-nowrap max-w-full overflow-hidden">
+                <span className="font-pixel text-[10px] sm:text-base text-white tabular-nums">
+                  Z{hud.zone}
+                </span>
+                <span className="text-slate-500 hidden sm:inline" aria-hidden="true">
+                  ·
+                </span>
+                <span
+                  className={`text-[10px] sm:text-sm font-semibold truncate ${
                     isNightmare
-                      ? 'bg-rose-400'
+                      ? 'text-rose-200'
                       : isExtraction
-                        ? 'bg-amber-400'
-                        : hud.isInfinite
-                          ? 'bg-fuchsia-400'
-                          : 'bg-cyan-400'
+                        ? 'text-amber-200'
+                        : 'text-sky-200'
                   }`}
-                  style={{ width: `${waveProgressPct}%` }}
-                />
+                >
+                  {hud.biomeName}
+                </span>
               </div>
-              <span className="font-pixel text-[10px] text-slate-200 tabular-nums whitespace-nowrap">
-                {hud.enemiesRemaining} LEFT
-              </span>
-            </div>
-          </div>
 
-          <div className="flex items-center gap-2 flex-wrap justify-center">
-            {hud.isInfinite && (
-              <div className="px-2.5 py-0.5 bg-indigo-950/92 border border-fuchsia-400 font-pixel text-[10px] tracking-wide text-fuchsia-200 shadow-md whitespace-nowrap">
-                ZONE 12+: INFINITE MODE
+              <div className="mt-1 flex items-center gap-2 w-full">
+                <span className="font-pixel text-[9px] sm:text-[10px] text-amber-200 tabular-nums whitespace-nowrap">
+                  W{hud.wave}/{hud.totalWaves}
+                </span>
+                <div className="h-2 flex-1 bg-slate-950 border border-slate-700/80 overflow-hidden">
+                  <div
+                    className={`h-full transition-all duration-150 ${
+                      isNightmare
+                        ? 'bg-rose-400'
+                        : isExtraction
+                          ? 'bg-amber-400'
+                          : hud.isInfinite
+                            ? 'bg-fuchsia-400'
+                            : 'bg-cyan-400'
+                    }`}
+                    style={{ width: `${waveProgressPct}%` }}
+                  />
+                </div>
+                <span className="font-pixel text-[10px] text-slate-200 tabular-nums whitespace-nowrap">
+                  {hud.enemiesRemaining} LEFT
+                </span>
               </div>
-            )}
-            {isNightmare && (
-              <div className="px-2.5 py-0.5 bg-rose-950/92 border border-rose-400 font-pixel text-[10px] tracking-wide text-rose-200 shadow-md whitespace-nowrap">
-                NIGHTMARE 2×
-              </div>
-            )}
-            {isExtraction && (
-              <div className="px-2.5 py-0.5 bg-amber-950/92 border border-amber-400 font-pixel text-[10px] tracking-wide text-amber-200 shadow-md whitespace-nowrap">
-                EXTRACTION 2.5×
-              </div>
-            )}
-            {hud.eliteActive && !hud.boss && (
-              <div className="px-2.5 py-0.5 bg-amber-950/92 border border-amber-400 font-pixel text-[10px] tracking-wide text-amber-200 shadow-md whitespace-nowrap">
-                ELITE
-              </div>
-            )}
-          </div>
+            </div>
+
+            <div className="mt-1 flex items-center gap-2 flex-wrap justify-center">
+              {hud.isInfinite && (
+                <div className="px-2.5 py-0.5 bg-indigo-950/92 border border-fuchsia-400 font-pixel text-[10px] tracking-wide text-fuchsia-200 shadow-md whitespace-nowrap">
+                  ZONE 12+: INFINITE MODE
+                </div>
+              )}
+              {isNightmare && (
+                <div className="px-2.5 py-0.5 bg-rose-950/92 border border-rose-400 font-pixel text-[10px] tracking-wide text-rose-200 shadow-md whitespace-nowrap">
+                  NIGHTMARE 2×
+                </div>
+              )}
+              {isExtraction && (
+                <div className="px-2.5 py-0.5 bg-amber-950/92 border border-amber-400 font-pixel text-[10px] tracking-wide text-amber-200 shadow-md whitespace-nowrap">
+                  EXTRACTION 2.5×
+                </div>
+              )}
+              {hud.eliteActive && !hud.boss && (
+                <div className="px-2.5 py-0.5 bg-amber-950/92 border border-amber-400 font-pixel text-[10px] tracking-wide text-amber-200 shadow-md whitespace-nowrap">
+                  ELITE
+                </div>
+              )}
+            </div>
+          </CollapsibleHudDrawer>
 
           {/* Top-Center Boss Health Bar (Form 1 / Overcharged Phase 2) */}
           {hud.boss && (

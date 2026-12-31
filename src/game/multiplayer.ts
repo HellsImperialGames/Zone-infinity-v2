@@ -224,6 +224,7 @@ export class ZoneMultiplayerSession {
   private localReady = false;
   private joinedAt = Date.now();
   private seenIds = new Set<string>();
+  private joinTimerId: number | null = null;
   private closed = false;
 
   constructor(opts: JoinRoomOptions) {
@@ -269,6 +270,21 @@ export class ZoneMultiplayerSession {
 
     this.handlers.onStatusChange?.('connecting');
     const channelName = `zone_infinity_room_${this.code}`;
+    // Remove any stale channel for the same room so duplicate listeners never stack up
+    try {
+      const existing = typeof client.getChannels === 'function' ? client.getChannels() : [];
+      for (const stale of existing) {
+        if (
+          stale &&
+          typeof stale.topic === 'string' &&
+          (stale.topic === channelName || stale.topic.endsWith(`:${channelName}`))
+        ) {
+          void client.removeChannel(stale);
+        }
+      }
+    } catch {
+      // Ignore client implementation differences
+    }
     const channel = client.channel(channelName, {
       config: {
         broadcast: { self: false, ack: false },
@@ -452,7 +468,16 @@ export class ZoneMultiplayerSession {
             await this.trackPresence();
             // Wait briefly for initial presence sync to check room capacity when joining
             if (!this.isHost) {
-              window.setTimeout(() => {
+              this.joinTimerId = window.setTimeout(() => {
+                this.joinTimerId = null;
+                if (this.closed) {
+                  if (!settled) {
+                    settled = true;
+                    window.clearTimeout(timeoutId);
+                    resolve({ ok: false, error: 'Room closed.' });
+                  }
+                  return;
+                }
                 const others = this.players.filter((p) => p.userId !== this.userId);
                 if (others.length >= 2) {
                   this.close();
@@ -657,9 +682,21 @@ export class ZoneMultiplayerSession {
   public close(): void {
     if (this.closed) return;
     this.closed = true;
+    if (this.joinTimerId !== null) {
+      window.clearTimeout(this.joinTimerId);
+      this.joinTimerId = null;
+    }
+    this.seenIds.clear();
+    this.players = [];
+    this.handlers = {};
     const ch = this.channel;
     this.channel = null;
     if (ch) {
+      try {
+        void ch.untrack();
+      } catch {
+        // Ignore untrack failures during teardown
+      }
       const client = getSupabaseClient();
       if (client) {
         void client.removeChannel(ch);
