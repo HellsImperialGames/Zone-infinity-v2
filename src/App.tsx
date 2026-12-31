@@ -64,8 +64,12 @@ import {
 import {
   createDefaultSave,
   getUpgradeCost,
+  loadFriendsList,
   loadSaveData,
+  mergeFriendsLists,
+  mergeSaveData,
   PROMO_CODES,
+  saveFriendsList,
   saveSaveData,
   SKIN_DEFINITIONS,
   UPGRADE_DEFINITIONS,
@@ -318,6 +322,7 @@ export default function App() {
   );
   const [cloudSyncing, setCloudSyncing] = useState(false);
   const [lastCloudSyncLabel, setLastCloudSyncLabel] = useState<string | null>(null);
+  const [cloudSyncError, setCloudSyncError] = useState<string | null>(null);
   const loadedUserIdRef = useRef<string | null>(null);
   const prevScreenRef = useRef<HudSnapshot['screen']>('TITLE_MENU');
 
@@ -399,19 +404,34 @@ export default function App() {
 
   const pushCloudSave = useCallback(async (targetUser?: User | null) => {
     const activeUser = targetUser ?? authUserRef.current;
-    if (!activeUser || (typeof navigator !== 'undefined' && !navigator.onLine)) return;
+    if (!activeUser) return;
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      setIsOnline(false);
+      setLastCloudSyncLabel(null);
+      setCloudSyncError('Offline — saved locally only.');
+      return;
+    }
     setCloudSyncing(true);
+    setCloudSyncError(null);
     try {
       const displayName = getDisplayUsernameFromUser(activeUser) || 'Ranger';
-      const result = await upsertCloudSave(activeUser.id, displayName, saveRef.current);
+      const result = await upsertCloudSave(
+        activeUser.id,
+        displayName,
+        saveRef.current,
+        loadFriendsList()
+      );
       if (result.ok) {
         const timeStr = new Date().toLocaleTimeString([], {
           hour: '2-digit',
           minute: '2-digit',
         });
-        setLastCloudSyncLabel(`Cloud saved at ${timeStr}`);
-      } else if (result.offline) {
-        setIsOnline(false);
+        setCloudSyncError(null);
+        setLastCloudSyncLabel(`Synced at ${timeStr}`);
+      } else {
+        if (result.offline) setIsOnline(false);
+        setLastCloudSyncLabel(null);
+        setCloudSyncError(result.error || 'Failed to save progress to Supabase.');
       }
     } finally {
       setCloudSyncing(false);
@@ -419,41 +439,82 @@ export default function App() {
   }, []);
 
   const syncFromCloudOnLogin = useCallback(async (activeUser: User) => {
-    if (typeof navigator !== 'undefined' && !navigator.onLine) return;
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      setIsOnline(false);
+      setLastCloudSyncLabel(null);
+      setCloudSyncError('Offline — keeping local progress on this device.');
+      return;
+    }
     setCloudSyncing(true);
+    setCloudSyncError(null);
     try {
+      const displayName = getDisplayUsernameFromUser(activeUser) || 'Ranger';
       const res = await loadCloudSave(activeUser.id);
-      if (res.offline) {
-        setIsOnline(false);
+      if (!res.ok) {
+        if (res.offline) setIsOnline(false);
+        setLastCloudSyncLabel(null);
+        setCloudSyncError(res.error || 'Could not load cloud save. Local progress kept safe.');
         return;
       }
-      if (res.ok && res.save) {
-        saveRef.current = res.save;
-        saveSaveData(res.save);
-        setSave(res.save);
-        setHud((prev) => ({
-          ...prev,
-          cryogonsTotal: res.save!.cryogons,
-          highestZone: res.save!.highestZone,
-          highestZoneNightmare: res.save!.highestZoneNightmare,
-          highestZoneExtraction: res.save!.highestZoneExtraction,
-        }));
-        const timeStr = new Date().toLocaleTimeString([], {
-          hour: '2-digit',
-          minute: '2-digit',
-        });
-        setLastCloudSyncLabel(`Cloud loaded at ${timeStr}`);
-      } else if (res.ok && !res.save) {
-        // First time logging in: seed cloud player_saves with current local save
-        const displayName = getDisplayUsernameFromUser(activeUser) || 'Ranger';
-        const seeded = await upsertCloudSave(activeUser.id, displayName, saveRef.current);
+
+      const localFriends = loadFriendsList();
+      if (!res.save) {
+        // No cloud row or empty save_data: immediately upload current local progress & friends
+        const seeded = await upsertCloudSave(
+          activeUser.id,
+          displayName,
+          saveRef.current,
+          localFriends
+        );
         if (seeded.ok) {
           const timeStr = new Date().toLocaleTimeString([], {
             hour: '2-digit',
             minute: '2-digit',
           });
-          setLastCloudSyncLabel(`Cloud saved at ${timeStr}`);
+          setCloudSyncError(null);
+          setLastCloudSyncLabel(`Synced at ${timeStr}`);
+        } else {
+          if (seeded.offline) setIsOnline(false);
+          setLastCloudSyncLabel(null);
+          setCloudSyncError(seeded.error || 'Failed to upload local progress to cloud.');
         }
+        return;
+      }
+
+      // Both cloud and local exist: smart-merge (never wipe progress!)
+      const merged = mergeSaveData(saveRef.current, res.save);
+      const mergedFriends = mergeFriendsLists(localFriends, res.friends);
+
+      saveRef.current = merged;
+      saveSaveData(merged);
+      setSave(merged);
+      saveFriendsList(mergedFriends);
+      setHud((prev) => ({
+        ...prev,
+        cryogonsTotal: merged.cryogons,
+        highestZone: merged.highestZone,
+        highestZoneNightmare: merged.highestZoneNightmare,
+        highestZoneExtraction: merged.highestZoneExtraction,
+      }));
+
+      // Push merged save back to Supabase so cloud and local stay identical
+      const pushed = await upsertCloudSave(
+        activeUser.id,
+        displayName,
+        merged,
+        mergedFriends
+      );
+      if (pushed.ok) {
+        const timeStr = new Date().toLocaleTimeString([], {
+          hour: '2-digit',
+          minute: '2-digit',
+        });
+        setCloudSyncError(null);
+        setLastCloudSyncLabel(`Synced at ${timeStr}`);
+      } else {
+        if (pushed.offline) setIsOnline(false);
+        setLastCloudSyncLabel(null);
+        setCloudSyncError(pushed.error || 'Merged locally, but failed to update cloud save.');
       }
     } finally {
       setCloudSyncing(false);
@@ -532,6 +593,7 @@ export default function App() {
         } else if (!sessionUser) {
           loadedUserIdRef.current = null;
           setLastCloudSyncLabel(null);
+          setCloudSyncError(null);
         }
       });
       unsubscribe = () => listener.subscription.unsubscribe();
@@ -2121,6 +2183,7 @@ export default function App() {
           isOnline={isOnline}
           cloudSyncing={cloudSyncing}
           lastCloudSyncLabel={lastCloudSyncLabel}
+          cloudSyncError={cloudSyncError}
           onClose={() => {
             sound.playButton();
             setActiveModal(null);
@@ -2133,6 +2196,7 @@ export default function App() {
             } else if (!nextUser) {
               loadedUserIdRef.current = null;
               setLastCloudSyncLabel(null);
+              setCloudSyncError(null);
             }
           }}
           onManualSync={() => {
@@ -2147,6 +2211,9 @@ export default function App() {
           currentUsername={getDisplayUsernameFromUser(authUser)}
           isOnline={isOnline}
           roomCode={mpPhase === 'lobby' && mpRoomCode ? mpRoomCode : undefined}
+          onFriendsChange={() => {
+            void pushCloudSave();
+          }}
           onClose={() => {
             sound.playButton();
             setShowFriends(false);

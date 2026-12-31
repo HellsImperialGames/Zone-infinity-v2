@@ -12,6 +12,7 @@ interface AuthModalProps {
   isOnline: boolean;
   cloudSyncing: boolean;
   lastCloudSyncLabel: string | null;
+  cloudSyncError?: string | null;
   onClose: () => void;
   onAuthChange: (user: User | null) => void;
   onManualSync: () => void;
@@ -22,6 +23,7 @@ export function AuthModal({
   isOnline,
   cloudSyncing,
   lastCloudSyncLabel,
+  cloudSyncError = null,
   onClose,
   onAuthChange,
   onManualSync,
@@ -191,26 +193,32 @@ export function AuthModal({
                   <div className="font-pixel text-base text-white truncate">
                     {activeUsername}
                   </div>
-                  <div className="mt-1 flex items-center gap-1.5 text-[11px] text-emerald-300">
+                  <div
+                    className={`mt-1 flex items-center gap-1.5 text-[11px] ${
+                      cloudSyncError ? 'text-rose-300' : 'text-emerald-300'
+                    }`}
+                  >
                     <Cloud className="w-3.5 h-3.5 shrink-0" />
-                    <span>
+                    <span className="truncate">
                       {cloudSyncing
                         ? 'Syncing cloud save...'
-                        : lastCloudSyncLabel || 'Auto-syncs after runs & shop purchases'}
+                        : cloudSyncError
+                          ? 'Cloud sync failed — see error below'
+                          : lastCloudSyncLabel || 'Auto-syncs after runs & shop purchases'}
                     </span>
                   </div>
                 </div>
               </div>
 
-              {statusMessage && (
+              {statusMessage && !cloudSyncError && (
                 <div className="px-3.5 py-2.5 bg-emerald-950/80 border border-emerald-400/60 text-xs font-medium text-emerald-200">
                   {statusMessage}
                 </div>
               )}
 
-              {error && (
-                <div className="px-3.5 py-2.5 bg-rose-950/80 border border-rose-400/70 text-xs font-medium text-rose-200">
-                  {error}
+              {(error || cloudSyncError) && (
+                <div className="px-3.5 py-2.5 bg-rose-950/85 border border-rose-400/75 text-xs font-medium text-rose-200 break-words leading-snug">
+                  {error || `Cloud sync error: ${cloudSyncError}`}
                 </div>
               )}
 

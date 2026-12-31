@@ -582,3 +582,180 @@ function clampInt(val: unknown, min: number, max: number): number {
   if (typeof val !== 'number' || !Number.isFinite(val)) return min;
   return Math.min(max, Math.max(min, Math.floor(val)));
 }
+
+export const FRIENDS_STORAGE_KEY = 'zone_infinity_friends_v1';
+
+export interface FriendEntry {
+  username: string;
+  addedAt: number;
+}
+
+export function sanitizeFriendsList(raw: unknown): FriendEntry[] {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set<string>();
+  const out: FriendEntry[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== 'object') continue;
+    const rec = item as Partial<FriendEntry>;
+    if (typeof rec.username !== 'string') continue;
+    const cleaned = rec.username.trim().slice(0, 20);
+    if (!cleaned) continue;
+    const key = cleaned.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push({
+      username: cleaned,
+      addedAt:
+        typeof rec.addedAt === 'number' && Number.isFinite(rec.addedAt)
+          ? rec.addedAt
+          : Date.now(),
+    });
+    if (out.length >= 24) break;
+  }
+  return out;
+}
+
+export function loadFriendsList(): FriendEntry[] {
+  try {
+    const raw = window.localStorage.getItem(FRIENDS_STORAGE_KEY);
+    if (!raw) return [];
+    return sanitizeFriendsList(JSON.parse(raw));
+  } catch {
+    return [];
+  }
+}
+
+export function saveFriendsList(list: FriendEntry[]): void {
+  try {
+    window.localStorage.setItem(FRIENDS_STORAGE_KEY, JSON.stringify(sanitizeFriendsList(list)));
+  } catch {
+    // ignore quota errors
+  }
+}
+
+export function mergeFriendsLists(local: FriendEntry[], cloud: FriendEntry[]): FriendEntry[] {
+  const byKey = new Map<string, FriendEntry>();
+  for (const entry of [...sanitizeFriendsList(local), ...sanitizeFriendsList(cloud)]) {
+    const key = entry.username.toLowerCase();
+    const existing = byKey.get(key);
+    if (!existing) {
+      byKey.set(key, entry);
+    } else if (entry.addedAt < existing.addedAt) {
+      byKey.set(key, { ...existing, addedAt: entry.addedAt });
+    }
+  }
+  return Array.from(byKey.values()).slice(0, 24);
+}
+
+/**
+ * Returns true if a cloud `save_data` payload is null, undefined, non-object,
+ * or an empty object with no meaningful game fields.
+ */
+export function isSaveDataEmpty(raw: unknown): boolean {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return true;
+  return Object.keys(raw as Record<string, unknown>).length === 0;
+}
+
+/**
+ * Smart non-destructive merge of local and cloud saves.
+ * Keeps higher currency, highest zone records, higher stat upgrade levels,
+ * and the union of all unlocked suits, weapons, quests, achievements, and codes.
+ */
+export function mergeSaveData(localRaw: SaveData, cloudRaw: SaveData): SaveData {
+  const local = sanitizeSaveData(localRaw);
+  const cloud = sanitizeSaveData(cloudRaw);
+
+  const unlockedSkins = Array.from(
+    new Set<SkinId>(['cryo', ...local.unlockedSkins, ...cloud.unlockedSkins])
+  );
+  const selectedSkin: SkinId =
+    local.selectedSkin !== 'cryo' && unlockedSkins.includes(local.selectedSkin)
+      ? local.selectedSkin
+      : unlockedSkins.includes(cloud.selectedSkin)
+        ? cloud.selectedSkin
+        : 'cryo';
+
+  const unlockedWeapons = Array.from(
+    new Set<WeaponId>(['plasma_blade', ...local.unlockedWeapons, ...cloud.unlockedWeapons])
+  );
+  const selectedWeapon: WeaponId =
+    local.selectedWeapon !== 'plasma_blade' && unlockedWeapons.includes(local.selectedWeapon)
+      ? local.selectedWeapon
+      : unlockedWeapons.includes(cloud.selectedWeapon)
+        ? cloud.selectedWeapon
+        : 'plasma_blade';
+
+  const claimedAchievements = Array.from(
+    new Set<AchievementId>([...local.claimedAchievements, ...cloud.claimedAchievements])
+  );
+  const notifiedAchievements = Array.from(
+    new Set<AchievementId>([...local.notifiedAchievements, ...cloud.notifiedAchievements])
+  );
+  const redeemedCodes = Array.from(
+    new Set<string>([...local.redeemedCodes, ...cloud.redeemedCodes])
+  );
+
+  // Merge daily quests by keeping higher progress and OR-ing claimed/notified flags.
+  // Pick exactly 3 quests (matching ensureFreshDailyQuests invariant) while
+  // prioritizing any claimed or in-progress quests from either side so a fresh
+  // cloud save with different random rolls can never wipe local progress.
+  const localQuestOrder = new Map(local.dailyQuests.quests.map((q, i) => [q.id, i]));
+  const questMap = new Map(local.dailyQuests.quests.map((q) => [q.id, { ...q }]));
+  for (const q of cloud.dailyQuests.quests) {
+    const existing = questMap.get(q.id);
+    if (!existing) {
+      questMap.set(q.id, { ...q });
+    } else {
+      questMap.set(q.id, {
+        id: q.id,
+        progress: Math.max(existing.progress, q.progress),
+        claimed: existing.claimed || q.claimed,
+        notified: existing.notified || q.notified,
+      });
+    }
+  }
+  const mergedQuests = Array.from(questMap.values())
+    .sort((a, b) => {
+      const aScore = a.claimed ? 2 : a.progress > 0 ? 1 : 0;
+      const bScore = b.claimed ? 2 : b.progress > 0 ? 1 : 0;
+      if (aScore !== bScore) return bScore - aScore;
+      const aLocalIdx = localQuestOrder.get(a.id) ?? 99;
+      const bLocalIdx = localQuestOrder.get(b.id) ?? 99;
+      if (aLocalIdx !== bLocalIdx) return aLocalIdx - bLocalIdx;
+      return b.progress - a.progress;
+    })
+    .slice(0, 3);
+  const mergedResetAt = Math.max(local.dailyQuests.resetAt, cloud.dailyQuests.resetAt);
+
+  return sanitizeSaveData({
+    version: 1,
+    cryogons: Math.max(local.cryogons, cloud.cryogons),
+    highestZone: Math.max(local.highestZone, cloud.highestZone),
+    highestZoneNightmare: Math.max(local.highestZoneNightmare, cloud.highestZoneNightmare),
+    highestZoneExtraction: Math.max(local.highestZoneExtraction, cloud.highestZoneExtraction),
+    totalKills: Math.max(local.totalKills, cloud.totalKills),
+    totalRuns: Math.max(local.totalRuns, cloud.totalRuns),
+    maxExtractedHaul: Math.max(local.maxExtractedHaul, cloud.maxExtractedHaul),
+    nightmareBossKills: Math.max(local.nightmareBossKills, cloud.nightmareBossKills),
+    dailyQuests: ensureFreshDailyQuests({
+      resetAt: mergedResetAt,
+      quests: mergedQuests,
+    }),
+    claimedAchievements,
+    notifiedAchievements,
+    upgrades: {
+      maxHp: Math.max(local.upgrades.maxHp, cloud.upgrades.maxHp),
+      bladeDmg: Math.max(local.upgrades.bladeDmg, cloud.upgrades.bladeDmg),
+      moveSpeed: Math.max(local.upgrades.moveSpeed, cloud.upgrades.moveSpeed),
+      dashCd: Math.max(local.upgrades.dashCd, cloud.upgrades.dashCd),
+      magnet: Math.max(local.upgrades.magnet, cloud.upgrades.magnet),
+      critChance: Math.max(local.upgrades.critChance, cloud.upgrades.critChance),
+    },
+    selectedSkin,
+    unlockedSkins,
+    selectedWeapon,
+    unlockedWeapons,
+    redeemedCodes,
+    settings: local.settings,
+  });
+}

@@ -1,53 +1,31 @@
 import { useEffect, useState } from 'react';
 import { Check, Send, UserPlus, Users, X, Trash2 } from 'lucide-react';
-
-const FRIENDS_STORAGE_KEY = 'zone_infinity_friends_v1';
-
-interface FriendEntry {
-  username: string;
-  addedAt: number;
-}
-
-function loadFriends(): FriendEntry[] {
-  try {
-    const raw = window.localStorage.getItem(FRIENDS_STORAGE_KEY);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return [];
-    return parsed
-      .filter((f) => f && typeof f.username === 'string' && f.username.trim().length > 0)
-      .slice(0, 24);
-  } catch {
-    return [];
-  }
-}
-
-function saveFriends(list: FriendEntry[]): void {
-  try {
-    window.localStorage.setItem(FRIENDS_STORAGE_KEY, JSON.stringify(list));
-  } catch {
-    // ignore quota errors
-  }
-}
+import {
+  loadFriendsList,
+  saveFriendsList,
+  type FriendEntry,
+} from '../game/storage';
 
 export function FriendsModal({
   currentUsername,
   isOnline,
   roomCode,
   onClose,
+  onFriendsChange,
 }: {
   currentUsername: string;
   isOnline: boolean;
   roomCode?: string;
   onClose: () => void;
+  onFriendsChange?: () => void;
 }) {
-  const [friends, setFriends] = useState<FriendEntry[]>(() => loadFriends());
+  const [friends, setFriends] = useState<FriendEntry[]>(() => loadFriendsList());
   const [input, setInput] = useState('');
   const [pulsingName, setPulsingName] = useState<string | null>(null);
   const [copiedInvite, setCopiedInvite] = useState<string | null>(null);
 
   useEffect(() => {
-    saveFriends(friends);
+    saveFriendsList(friends);
   }, [friends]);
 
   const handleAdd = (e: React.FormEvent) => {
@@ -58,8 +36,11 @@ export function FriendsModal({
       setInput('');
       return;
     }
-    setFriends((prev) => [{ username: cleaned, addedAt: Date.now() }, ...prev]);
+    const next = [{ username: cleaned, addedAt: Date.now() }, ...friends].slice(0, 24);
+    saveFriendsList(next);
+    setFriends(next);
     setInput('');
+    onFriendsChange?.();
   };
 
   const handleInvite = (name: string) => {
@@ -210,9 +191,12 @@ export function FriendsModal({
                     </button>
                     <button
                       type="button"
-                      onClick={() =>
-                        setFriends((prev) => prev.filter((f) => f.username !== friend.username))
-                      }
+                      onClick={() => {
+                        const next = friends.filter((f) => f.username !== friend.username);
+                        saveFriendsList(next);
+                        setFriends(next);
+                        onFriendsChange?.();
+                      }}
                       aria-label={`Remove ${friend.username}`}
                       className="pixel-btn min-w-[36px] min-h-[38px] flex items-center justify-center bg-slate-800 border-slate-600 text-slate-300 hover:text-rose-300 cursor-pointer"
                     >

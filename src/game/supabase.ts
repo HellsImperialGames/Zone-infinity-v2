@@ -2,7 +2,12 @@ const SUPABASE_URL = 'https://zrlxfkbymrwvzlcuvnde.supabase.co';
 const SUPABASE_ANON_KEY = 'sb_publishable_-n-Ihq47bRSkTjZQBejFJg_FMZx4VWK';
 
 import type { SupabaseClient, User } from '@supabase/supabase-js';
-import { sanitizeSaveData } from './storage';
+import {
+  isSaveDataEmpty,
+  sanitizeFriendsList,
+  sanitizeSaveData,
+  type FriendEntry,
+} from './storage';
 import type { SaveData } from './types';
 
 export const SYNTHETIC_EMAIL_DOMAIN = '@zoneinfinity.game';
@@ -137,64 +142,132 @@ export async function checkSupabaseConnection(): Promise<boolean> {
   }
 }
 
+export interface CloudSavePayload extends SaveData {
+  friends?: FriendEntry[];
+}
+
 export interface CloudSaveResult {
   ok: boolean;
   save: SaveData | null;
+  friends: FriendEntry[];
   offline?: boolean;
   error?: string;
 }
 
+function formatSupabaseError(error: { message?: string; code?: string; details?: string } | null, fallback: string): string {
+  if (!error) return fallback;
+  const parts: string[] = [];
+  if (error.message) parts.push(error.message);
+  if (error.code && !error.message?.includes(error.code)) parts.push(`(${error.code})`);
+  if (error.details && !error.message?.includes(error.details)) parts.push(`— ${error.details}`);
+  return parts.length > 0 ? parts.join(' ') : fallback;
+}
+
 export async function loadCloudSave(userId: string): Promise<CloudSaveResult> {
+  if (typeof navigator !== 'undefined' && !navigator.onLine) {
+    return { ok: false, save: null, friends: [], offline: true, error: 'Offline — no internet connection.' };
+  }
   const client = getSupabaseClient();
-  if (!client || (typeof navigator !== 'undefined' && !navigator.onLine)) {
-    return { ok: false, save: null, offline: true };
+  if (!client) {
+    return {
+      ok: false,
+      save: null,
+      friends: [],
+      error: 'Supabase client is not loaded yet. Check network or ad-blockers.',
+    };
   }
   try {
     const { data, error } = await client
       .from(PLAYER_SAVES_TABLE)
-      .select('save_data, updated_at')
+      .select('user_id, username, save_data, updated_at')
       .eq('user_id', userId)
       .maybeSingle();
 
     if (error) {
-      return { ok: false, save: null, error: error.message };
+      return {
+        ok: false,
+        save: null,
+        friends: [],
+        error: formatSupabaseError(error, 'Failed to fetch cloud save.'),
+      };
     }
-    if (!data || !data.save_data) {
-      return { ok: true, save: null };
+
+    let raw: unknown = data?.save_data;
+    if (typeof raw === 'string') {
+      try {
+        raw = JSON.parse(raw);
+      } catch {
+        raw = null;
+      }
     }
+
+    if (!data || isSaveDataEmpty(raw)) {
+      return { ok: true, save: null, friends: [] };
+    }
+
+    const parsedObj = raw as Partial<CloudSavePayload>;
     return {
       ok: true,
-      save: sanitizeSaveData(data.save_data as Partial<SaveData>),
+      save: sanitizeSaveData(parsedObj),
+      friends: sanitizeFriendsList(parsedObj.friends),
     };
-  } catch {
-    return { ok: false, save: null, offline: true };
+  } catch (err) {
+    const message = err instanceof Error && err.message ? err.message : String(err);
+    const offline = typeof navigator !== 'undefined' && !navigator.onLine;
+    return {
+      ok: false,
+      save: null,
+      friends: [],
+      offline,
+      error: message || 'Failed to fetch cloud save.',
+    };
   }
 }
 
 export async function upsertCloudSave(
   userId: string,
   username: string,
-  saveData: SaveData
+  saveData: SaveData,
+  friends?: FriendEntry[]
 ): Promise<{ ok: boolean; offline?: boolean; error?: string }> {
+  if (typeof navigator !== 'undefined' && !navigator.onLine) {
+    return { ok: false, offline: true, error: 'Offline — saved locally only.' };
+  }
   const client = getSupabaseClient();
-  if (!client || (typeof navigator !== 'undefined' && !navigator.onLine)) {
-    return { ok: false, offline: true };
+  if (!client) {
+    return {
+      ok: false,
+      error: 'Supabase client is not loaded yet. Check network or ad-blockers.',
+    };
   }
   try {
+    const payload: CloudSavePayload = {
+      ...saveData,
+      friends: sanitizeFriendsList(friends ?? []),
+    };
     const { error } = await client.from(PLAYER_SAVES_TABLE).upsert(
       {
         user_id: userId,
         username,
-        save_data: saveData,
+        save_data: payload,
         updated_at: new Date().toISOString(),
       },
       { onConflict: 'user_id' }
     );
     if (error) {
-      return { ok: false, error: error.message };
+      return {
+        ok: false,
+        error: formatSupabaseError(error, 'Failed to save progress to Supabase.'),
+      };
     }
     return { ok: true };
-  } catch {
-    return { ok: false, offline: true };
+  } catch (err) {
+    const message = err instanceof Error && err.message ? err.message : String(err);
+    const offline = typeof navigator !== 'undefined' && !navigator.onLine;
+    return {
+      ok: false,
+      offline,
+      error: message || 'Failed to save progress to Supabase.',
+    };
   }
 }
